@@ -1,0 +1,2974 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ComandaPro KDS - Pedidos en Tiempo Real</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: contain;
+        }
+        /* Ocultar scrollbar en barras horizontales manteniendo funcionalidad */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        @keyframes pulse-border {
+            0%, 100% { border-color: rgba(239, 68, 68, 1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
+            50% { border-color: rgba(252, 165, 165, 1); box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+        }
+        .urgent-ticket {
+            animation: pulse-border 2s infinite;
+        }
+        @keyframes slideUp {
+            from { transform: translateY(20px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .animate-slide-up {
+            animation: slideUp 0.25s ease-out forwards;
+        }
+        /* Estilos de impresión térmica 80mm limpios */
+        @media print {
+            body * {
+                visibility: hidden !important;
+            }
+            #printable-thermal-ticket,
+            #printable-thermal-ticket * {
+                visibility: visible !important;
+            }
+            #printable-thermal-ticket {
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 80mm !important;
+                max-width: 80mm !important;
+                margin: 0 !important;
+                padding: 4mm !important;
+                background: #ffffff !important;
+                color: #000000 !important;
+                font-family: 'Courier New', Courier, monospace !important;
+                font-size: 12px !important;
+                line-height: 1.35 !important;
+                box-shadow: none !important;
+                border: none !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col select-none overflow-x-hidden">
+
+    <!-- ÁREA OCULTA SOLO PARA IMPRESIÓN TÉRMICA 80MM -->
+    <div id="printable-thermal-ticket" class="hidden print:block"></div>
+
+    <!-- NOTIFICACIÓN TOAST FLOTANTE -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-11/12 max-w-md pointer-events-none"></div>
+
+    <!-- PANTALLA DE CARGA INICIAL -->
+    <div id="loading-screen" class="fixed inset-0 bg-slate-900 text-white z-50 flex flex-col items-center justify-center p-6">
+        <div class="w-16 h-16 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+        <h1 class="text-2xl font-bold tracking-tight">ComandaPro <span class="text-amber-500">KDS</span></h1>
+        <p id="loading-status" class="text-slate-400 text-sm mt-2 text-center">Conectando con el servidor seguro del restaurante...</p>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 1. PANTALLA DE ACCESO SEGURO (LOGIN POR CÓDIGO DE SALA Y PIN)         -->
+    <!-- ===================================================================== -->
+    <div id="login-screen" class="hidden min-h-screen flex-1 flex flex-col items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white">
+        <div class="w-full max-w-md bg-slate-800/90 backdrop-blur-md border border-slate-700 rounded-3xl p-6 sm:p-8 shadow-2xl">
+            <div class="flex items-center justify-center gap-3 mb-2">
+                <div class="bg-amber-500 p-3 rounded-2xl text-slate-950 shadow-lg shadow-amber-500/20">
+                    <i data-lucide="utensils-crossed" class="w-7 h-7"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-extrabold tracking-tight">Comanda<span class="text-amber-400">Pro</span></h1>
+                    <p class="text-xs text-slate-400 font-medium">Sistema Sincronizado Salón ↔ Cocina</p>
+                </div>
+            </div>
+
+            <div class="mt-6 space-y-5">
+                <!-- Código de Restaurante / Sala -->
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                        Código de Sala / Restaurante
+                    </label>
+                    <div class="relative">
+                        <i data-lucide="store" class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="login-room-code" value="RESTAURANTE01" maxlength="20"
+                            class="w-full bg-slate-900/90 border border-slate-600 focus:border-amber-400 rounded-xl py-3 pl-11 pr-4 text-white font-bold tracking-widest uppercase outline-none transition"
+                            placeholder="Ej: RESTAURANTE01">
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1">Usa el mismo código en los celulares de meseros y pantalla de cocina.</p>
+                </div>
+
+                <!-- Selección de Rol -->
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                        Selecciona tu Puesto
+                    </label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button type="button" id="role-btn-waiter" onclick="selectRole('waiter')"
+                            class="role-card flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-amber-500 bg-amber-500/15 text-amber-300 transition active:scale-95">
+                            <i data-lucide="smartphone" class="w-7 h-7 mb-1.5"></i>
+                            <span class="font-bold text-sm">Mesero / Salón</span>
+                            <span class="text-[11px] opacity-80">Tomar pedidos</span>
+                        </button>
+                        <button type="button" id="role-btn-kitchen" onclick="selectRole('kitchen')"
+                            class="role-card flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-slate-700 bg-slate-900/60 text-slate-400 hover:border-slate-500 transition active:scale-95">
+                            <i data-lucide="flame" class="w-7 h-7 mb-1.5"></i>
+                            <span class="font-bold text-sm">Pantalla Cocina</span>
+                            <span class="text-[11px] opacity-80">Recibir y preparar</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- PIN de Seguridad -->
+                <div>
+                    <div class="flex justify-between items-center mb-1.5">
+                        <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">PIN de Acceso (4 dígitos)</label>
+                        <span id="pin-hint" class="text-[11px] text-amber-400/90 font-medium">Demo: 1111 (Mesero) / 2222 (Cocina)</span>
+                    </div>
+                    <div class="relative">
+                        <i data-lucide="lock" class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="login-pin" value="1111"
+                            class="w-full bg-slate-900/90 border border-slate-600 focus:border-amber-400 rounded-xl py-3 pl-11 pr-4 text-white text-xl font-bold tracking-[0.5em] outline-none transition"
+                            placeholder="••••">
+                    </div>
+                </div>
+
+                <!-- Nombre del Mesero (solo visible en rol mesero) -->
+                <div id="waiter-name-box">
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                        Tu Nombre (Opcional)
+                    </label>
+                    <input type="text" id="login-staff-name" maxlength="20" value="Mesero 1"
+                        class="w-full bg-slate-900/90 border border-slate-600 focus:border-amber-400 rounded-xl py-2.5 px-4 text-white text-sm font-medium outline-none transition"
+                        placeholder="Ej: Carlos">
+                </div>
+
+                <button type="button" onclick="handleLogin()"
+                    class="w-full bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-extrabold py-4 rounded-2xl shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 text-base transition cursor-pointer">
+                    <span>Ingresar al Sistema</span>
+                    <i data-lucide="arrow-right" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 2. APLICACIÓN PRINCIPAL (BARRA SUPERIOR COMPARTIDA)                   -->
+    <!-- ===================================================================== -->
+    <div id="main-app" class="hidden flex-1 flex flex-col min-h-screen w-full overflow-x-hidden">
+        <!-- Header Fijo -->
+        <header class="bg-slate-900 text-white px-3 sm:px-4 py-3 sticky top-0 z-30 shadow-md flex items-center justify-between gap-2 w-full">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div id="header-badge-icon" class="bg-amber-500 text-slate-950 p-2 rounded-xl shrink-0">
+                    <i data-lucide="utensils" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="font-extrabold text-base sm:text-lg truncate">ComandaPro</h1>
+                        <span id="header-room-badge" class="text-[10px] sm:text-xs font-bold bg-slate-800 text-amber-400 border border-slate-700 px-2 py-0.5 rounded-md truncate">
+                            SALA
+                        </span>
+                    </div>
+                    <p id="header-role-label" class="text-xs text-slate-400 truncate">Conectado</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <!-- Botón Sonido (Importante para Cocina y Meseros) -->
+                <button id="btn-toggle-sound" onclick="toggleSound()" title="Activar/Silenciar alertas sonoras"
+                    class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700 transition active:scale-95">
+                    <i id="icon-sound" data-lucide="volume-2" class="w-5 h-5"></i>
+                </button>
+
+                <!-- Botón Configuración / Menú / Historial (Protegido por PIN Cocina/Admin) -->
+                <button onclick="openAdminModal()" title="Menú, Historial y Seguridad"
+                    class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition active:scale-95 flex items-center gap-1.5">
+                    <i data-lucide="settings" class="w-5 h-5"></i>
+                    <span class="hidden sm:inline text-xs font-semibold">Menú / Caja</span>
+                </button>
+
+                <!-- Botón Salir -->
+                <button onclick="logout()" title="Cambiar sala o cerrar sesión"
+                    class="p-2.5 rounded-xl bg-slate-800 hover:bg-rose-900/60 text-slate-300 hover:text-rose-300 border border-slate-700 transition active:scale-95">
+                    <i data-lucide="log-out" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- ================================================================= -->
+        <!-- VISTA A: MESERO / SALÓN + COBRO (SOLO PEDIDOS Y COBRO RÁPIDO)     -->
+        <!-- ================================================================= -->
+        <main id="view-waiter" class="hidden flex-1 flex flex-col w-full pb-24 lg:pb-6">
+            <!-- Sub-navegación Mesero: 2 Pestañas Enfocadas -->
+            <div class="bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 sticky top-[60px] z-20 flex items-center justify-center w-full">
+                <div class="flex bg-slate-100 p-1 rounded-xl w-full max-w-xl gap-1">
+                    <button id="tab-waiter-new" onclick="switchWaiterTab('new')"
+                        class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm transition flex items-center justify-center gap-1.5">
+                        <i data-lucide="plus-circle" class="w-4 h-4 text-amber-600 shrink-0"></i>
+                        <span class="truncate">Tomar Pedido</span>
+                    </button>
+                    <button id="tab-waiter-status" onclick="switchWaiterTab('status')"
+                        class="flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-1.5 relative">
+                        <i data-lucide="bell-ring" class="w-4 h-4 shrink-0"></i>
+                        <span class="truncate">Cocina / Cobrar</span>
+                        <span id="waiter-active-badge" class="hidden bg-amber-500 text-slate-950 text-[11px] font-extrabold px-1.5 py-0.2 rounded-full">0</span>
+                        <span id="waiter-ready-badge" class="hidden bg-emerald-500 text-white text-[11px] font-extrabold px-1.5 py-0.2 rounded-full animate-bounce">0</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- SECCIÓN 1 MESERO: TOMAR NUEVO PEDIDO -->
+            <div id="waiter-section-new" class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <!-- Columna Izquierda: Selector de Mesa + Menú -->
+                <div class="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
+                    <!-- Mapa Visual de Mesas y Cuentas Abiertas -->
+                    <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                                <i data-lucide="layout-grid" class="w-4 h-4 text-amber-500"></i>
+                                1. Mapa de Mesas y Cuentas Abiertas
+                            </span>
+                            <div class="flex items-center gap-2 text-[10px] font-bold">
+                                <span class="flex items-center gap-1 text-slate-500"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Libre</span>
+                                <span class="flex items-center gap-1 text-amber-700"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Ocupada</span>
+                                <span class="flex items-center gap-1 text-emerald-700"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Listo</span>
+                            </div>
+                        </div>
+                        <div id="table-selector-grid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                            <!-- Generado dinámicamente por JS -->
+                        </div>
+                        <!-- Banner informativo si la mesa tiene cuenta abierta -->
+                        <div id="open-tab-banner" class="hidden bg-amber-50 border border-amber-300 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="text-[11px] font-black uppercase text-amber-800 block">Cuenta Abierta Activa</span>
+                                <p id="open-tab-summary" class="text-xs text-slate-700 font-semibold truncate">Acumulado: S/ 0.00 • Los platos nuevos se sumarán como Ronda 2.</p>
+                            </div>
+                            <button type="button" onclick="openSelectedTableAccount()"
+                                class="shrink-0 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs px-3 py-2 rounded-lg transition">
+                                Ver / Cobrar
+                            </button>
+                        </div>
+                        <div class="pt-0.5">
+                            <input type="text" id="order-customer-name" maxlength="30"
+                                class="w-full bg-slate-50 border border-slate-200 focus:border-amber-500 focus:bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium outline-none transition"
+                                placeholder="Nombre del cliente (opcional - útil para Para Llevar o Delivery)...">
+                        </div>
+                    </div>
+
+                    <!-- Buscador y Categorías -->
+                    <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 flex-1 flex flex-col">
+                        <div class="flex flex-col sm:flex-row gap-2.5 mb-3">
+                            <div class="relative flex-1">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                                <input type="text" id="menu-search" oninput="renderMenuGrid()"
+                                    class="w-full bg-slate-100 border border-transparent focus:border-amber-500 focus:bg-white rounded-xl py-2.5 pl-10 pr-4 text-sm font-medium outline-none transition"
+                                    placeholder="Buscar plato o bebida...">
+                            </div>
+                        </div>
+
+                        <!-- Filtros de Categoría -->
+                        <div id="category-tabs" class="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-3 border-b border-slate-100">
+                            <!-- Generado por JS -->
+                        </div>
+
+                        <!-- Cuadrícula de Platos -->
+                        <div id="menu-items-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                            <!-- Generado por JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Columna Derecha (Desktop) / Modal o Drawer (Móvil): Comanda Actual -->
+                <div id="cart-panel" class="lg:col-span-5 xl:col-span-4">
+                    <div class="bg-white rounded-2xl shadow-md border border-slate-200 flex flex-col lg:sticky lg:top-[122px] overflow-hidden">
+                        <div class="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <i data-lucide="receipt" class="w-5 h-5 text-amber-400"></i>
+                                <h2 class="font-bold text-base">Comanda Actual</h2>
+                            </div>
+                            <span id="cart-table-badge" class="bg-amber-500 text-slate-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">
+                                Mesa 1
+                            </span>
+                        </div>
+
+                        <!-- Lista de ítems en el carrito -->
+                        <div id="cart-items-list" class="p-3.5 space-y-2.5 max-h-[42vh] lg:max-h-[46vh] overflow-y-auto divide-y divide-slate-100">
+                            <!-- Generado por JS -->
+                        </div>
+
+                        <!-- Notas generales + Total + Enviar -->
+                        <div class="p-3.5 bg-slate-50 border-t border-slate-200 space-y-3">
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Nota general para cocina (opcional)</label>
+                                <input type="text" id="order-general-note" maxlength="80"
+                                    class="w-full bg-white border border-slate-300 focus:border-amber-500 rounded-xl px-3 py-2 text-sm outline-none"
+                                    placeholder="Ej: Todo junto, alergia al maní, urgente...">
+                            </div>
+
+                            <div class="flex items-center justify-between pt-1">
+                        <span class="text-xs font-bold text-slate-500">Atendido por:</span>
+                        <span id="cart-waiter-name" class="text-xs font-bold text-slate-700">Mesero</span>
+                    </div>
+                    <div class="flex items-center justify-between pt-0.5">
+                        <span id="cart-total-label" class="text-sm font-semibold text-slate-600">Total a Pagar:</span>
+                                <button type="button" onclick="clearCart()"
+                                    class="col-span-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3.5 rounded-xl flex items-center justify-center transition active:scale-95"
+                                    title="Vaciar comanda">
+                                    <i data-lucide="trash-2" class="w-5 h-5"></i>
+                                </button>
+                                <button type="button" id="btn-send-order" onclick="submitOrderToKitchen()"
+                                    class="col-span-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:text-slate-500 text-white font-extrabold py-3.5 px-4 rounded-xl shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 text-sm sm:text-base transition active:scale-95 cursor-pointer">
+                                    <i data-lucide="send" class="w-5 h-5"></i>
+                                    <span id="btn-send-order-text">Enviar a Cocina</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Barra Inferior Flotante en Móvil para saltar al carrito rápidamente -->
+            <div id="mobile-cart-bar" class="lg:hidden fixed bottom-3 left-3 right-3 z-20">
+                <button onclick="scrollToCart()"
+                    class="w-full bg-slate-900 text-white px-4 py-3.5 rounded-2xl shadow-xl border border-slate-700 flex items-center justify-between active:scale-[0.98] transition">
+                    <div class="flex items-center gap-2.5">
+                        <span id="mobile-cart-count" class="bg-amber-500 text-slate-950 font-black text-sm w-7 h-7 rounded-lg flex items-center justify-center">0</span>
+                        <span class="font-bold text-sm">Ver Comanda (<span id="mobile-cart-table">Mesa 1</span>)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="mobile-cart-total" class="font-extrabold text-amber-400">S/ 0.00</span>
+                        <i data-lucide="chevron-down" class="w-5 h-5 text-slate-400"></i>
+                    </div>
+                </button>
+            </div>
+
+            <!-- SECCIÓN 2 MESERO: SEGUIMIENTO EN COCINA Y COBRO -->
+            <div id="waiter-section-status" class="hidden flex-1 max-w-6xl w-full mx-auto p-3 sm:p-4 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-slate-900">Pedidos Activos y Por Cobrar</h2>
+                        <p class="text-xs text-slate-500">Cobra el pedido cuando el cliente pague por Yape, Plin o Efectivo.</p>
+                    </div>
+                </div>
+
+                <div id="waiter-orders-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    <!-- Generado dinámicamente por JS -->
+                </div>
+            </div>
+
+            <!-- SECCIÓN 3 (ACCESIBLE DESDE MENÚ / CAJA CON PIN): HISTORIAL DEL DÍA Y CIERRE DE CAJA -->
+            <div id="waiter-section-history" class="hidden flex-1 max-w-6xl w-full mx-auto p-3 sm:p-4 space-y-4">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5">
+                        <button type="button" onclick="switchWaiterTab('new')"
+                            class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1 transition">
+                            <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                            <span>Volver</span>
+                        </button>
+                        <div>
+                            <h2 class="text-lg font-extrabold text-slate-900">Historial del Día y Cierre de Caja</h2>
+                            <p class="text-xs text-slate-500">Resumen neto de ingresos, billeteras digitales y gastos de caja chica.</p>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <input type="date" id="history-date-filter" onchange="renderHistoryView()"
+                            class="bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-800 outline-none">
+                        <button type="button" onclick="openExpenseModal()"
+                            class="bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs px-3 py-2 rounded-xl flex items-center gap-1 transition">
+                            <i data-lucide="minus-circle" class="w-4 h-4"></i>
+                            <span>+ Registrar Gasto</span>
+                        </button>
+                        <button type="button" onclick="exportDailyCSV()"
+                            class="bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs px-3 py-2 rounded-xl flex items-center gap-1 transition">
+                            <i data-lucide="download" class="w-4 h-4 text-amber-400"></i>
+                            <span>Exportar CSV</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tarjetas de Resumen Financiero del Día -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="bg-slate-900 text-white p-4 rounded-2xl shadow-sm">
+                        <span class="text-[11px] font-bold uppercase text-amber-400">Ganancia Neta Día</span>
+                        <p id="stat-net-profit" class="text-2xl font-black mt-1">S/ 0.00</p>
+                        <p class="text-[11px] text-slate-400 mt-1">Ventas: <span id="stat-total-sales">S/ 0.00</span> • <span id="stat-total-count">0 ped.</span></p>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-2xl border border-emerald-200 shadow-sm">
+                        <span class="text-[11px] font-extrabold uppercase text-emerald-700">Efectivo Neto Caja</span>
+                        <p id="stat-cash-net" class="text-2xl font-black text-slate-900 mt-1">S/ 0.00</p>
+                        <p id="stat-cash-sales" class="text-[11px] text-slate-500 mt-1">Ventas: S/ 0.00 (-S/ 0.00)</p>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-2xl border border-purple-200 shadow-sm">
+                        <span class="text-[11px] font-extrabold uppercase text-purple-700">Total Digital (Yape/Plin)</span>
+                        <p id="stat-digital-sales" class="text-2xl font-black text-slate-900 mt-1">S/ 0.00</p>
+                        <p class="text-[11px] text-slate-500 mt-1">Yape: <span id="stat-yape-sales" class="font-bold text-purple-700">S/ 0.00</span> • Plin: <span id="stat-plin-sales" class="font-bold text-cyan-700">S/ 0.00</span></p>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-2xl border border-rose-200 shadow-sm">
+                        <span class="text-[11px] font-extrabold uppercase text-rose-700">Gastos / Caja Chica</span>
+                        <p id="stat-total-expenses" class="text-2xl font-black text-rose-600 mt-1">S/ 0.00</p>
+                        <p id="stat-other-sales" class="text-[11px] text-slate-500 mt-1">POS/Otros: S/ 0.00</p>
+                    </div>
+                </div>
+
+                <!-- Gastos Registrados en el Día -->
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-extrabold text-sm text-slate-800">Egresos y Gastos del Día</h3>
+                        <span id="expenses-count-badge" class="text-xs font-bold text-rose-600">0 gastos • S/ 0.00</span>
+                    </div>
+                    <div id="history-expenses-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+                </div>
+
+                <!-- Lista de Ventas Cobradas -->
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h3 class="font-extrabold text-sm text-slate-800">Detalle de Pedidos Cobrados</h3>
+                        <input type="text" id="history-search-input" oninput="renderHistoryView()"
+                            class="bg-slate-100 border border-slate-200 focus:border-amber-500 focus:bg-white rounded-xl px-3.5 py-2 text-xs sm:text-sm outline-none w-full sm:w-72"
+                            placeholder="Buscar ticket, mesa, cliente o plato...">
+                    </div>
+                    <div id="history-orders-list" class="space-y-2.5"></div>
+                </div>
+            </div>
+        </main>
+
+        <!-- ================================================================= -->
+        <!-- VISTA B: PANTALLA COCINA (KDS EN TIEMPO REAL)                     -->
+        <!-- ================================================================= -->
+        <main id="view-kitchen" class="hidden flex-1 bg-slate-950 text-white p-3 sm:p-5 flex flex-col gap-4 w-full">
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 p-3.5 rounded-2xl">
+                <div class="flex items-center gap-3">
+                    <div class="bg-rose-600/20 text-rose-400 border border-rose-500/30 p-2.5 rounded-xl">
+                        <i data-lucide="flame" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-black text-base sm:text-lg tracking-tight">Monitor de Cocina en Vivo</h2>
+                        <p class="text-xs text-slate-400">Reloj: <span id="kitchen-clock" class="font-mono font-bold text-amber-400">--:--:--</span></p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" id="kds-filter-all" onclick="setKitchenFilter('all')"
+                        class="kds-filter-btn ring-2 ring-white bg-slate-800 text-white px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition">
+                        <span>Todos</span>
+                        <span id="count-kds-all" class="bg-slate-700 px-1.5 py-0.5 rounded-md">0</span>
+                    </button>
+                    <button type="button" id="kds-filter-pendiente" onclick="setKitchenFilter('pendiente')"
+                        class="kds-filter-btn bg-rose-600/20 text-rose-300 border border-rose-500/40 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition">
+                        <span>Nuevos</span>
+                        <span id="count-kds-pendiente" class="bg-rose-600 text-white px-1.5 py-0.5 rounded-md">0</span>
+                    </button>
+                    <button type="button" id="kds-filter-preparando" onclick="setKitchenFilter('preparando')"
+                        class="kds-filter-btn bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition">
+                        <span>Preparando</span>
+                        <span id="count-kds-preparando" class="bg-amber-500 text-slate-950 px-1.5 py-0.5 rounded-md">0</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="kitchen-tickets-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                <!-- Tickets generados dinámicamente -->
+            </div>
+        </main>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL NOTA DE PLATO INDIVIDUAL                                        -->
+    <!-- ===================================================================== -->
+    <div id="item-note-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl animate-slide-up space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 id="note-modal-dish-title" class="font-extrabold text-base text-slate-900">Nota para el plato</h3>
+                <button type="button" onclick="closeItemNoteModal()" class="p-1.5 rounded-xl bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="appendQuickNote('Sin cebolla')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-xs font-bold text-slate-700">Sin cebolla</button>
+                <button type="button" onclick="appendQuickNote('Sin ají')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-xs font-bold text-slate-700">Sin ají</button>
+                <button type="button" onclick="appendQuickNote('Poco hielo')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-xs font-bold text-slate-700">Poco hielo</button>
+                <button type="button" onclick="appendQuickNote('Para llevar')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-xs font-bold text-slate-700">Para llevar</button>
+            </div>
+            <input type="text" id="item-note-input" maxlength="60"
+                class="w-full border border-slate-300 focus:border-amber-500 rounded-xl px-3.5 py-2.5 text-sm font-medium outline-none"
+                placeholder="Escribe indicación especial...">
+            <div class="flex gap-2">
+                <button type="button" onclick="closeItemNoteModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm">Cancelar</button>
+                <button type="button" onclick="saveItemNote()" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm">Guardar Nota</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL DE ADMINISTRACIÓN DE MENÚ, YAPE/PLIN Y PINES (PROTEGIDO)        -->
+    <!-- ===================================================================== -->
+    <div id="admin-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-slide-up">
+            <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="shield-check" class="w-5 h-5 text-amber-400"></i>
+                    <h3 class="font-extrabold text-base">Gestión de Menú, Caja y Seguridad</h3>
+                </div>
+                <button onclick="closeAdminModal()" class="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Paso 1: Verificación de PIN de Cocina/Admin -->
+            <div id="admin-auth-step" class="p-6 space-y-4 text-center">
+                <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
+                    <i data-lucide="lock" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h4 class="font-extrabold text-slate-900 text-base">Acceso Restringido</h4>
+                    <p class="text-xs text-slate-500 mt-1">Ingresa el PIN de Cocina / Administración (predeterminado: 2222)</p>
+                </div>
+                <input type="password" inputmode="numeric" maxlength="4" id="admin-verify-pin"
+                    onkeydown="if(event.key==='Enter') verifyAdminAccess()"
+                    class="w-44 mx-auto block border-2 border-slate-300 focus:border-amber-500 rounded-2xl py-3 text-center text-2xl font-black tracking-[0.4em] outline-none"
+                    placeholder="••••">
+                <button type="button" onclick="verifyAdminAccess()"
+                    class="w-full bg-slate-900 hover:bg-slate-800 text-white font-extrabold py-3 rounded-xl text-sm transition">
+                    Desbloquear Panel
+                </button>
+            </div>
+
+            <!-- Paso 2: Panel Desbloqueado (Menú, Yape/Plin, PINes e Historial del Día) -->
+            <div id="admin-content-step" class="hidden flex-1 overflow-y-auto p-4 sm:p-5 space-y-6">
+                <!-- Acceso Directo a Historial del Día y Cierre de Caja -->
+                <div class="bg-slate-900 text-white p-4 rounded-2xl border border-slate-800 flex items-center justify-between gap-3">
+                    <div>
+                        <h4 class="font-extrabold text-sm text-amber-400">Historial del Día y Cierre de Caja</h4>
+                        <p class="text-xs text-slate-400">Revisa ventas, gastos, ganancia neta y exporta CSV.</p>
+                    </div>
+                    <button type="button" onclick="openHistoryFromAdmin()"
+                        class="shrink-0 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs px-3.5 py-2.5 rounded-xl transition">
+                        Abrir Historial
+                    </button>
+                </div>
+
+                <!-- Sección Datos Yape / Plin del Restaurante -->
+                <div class="bg-purple-50/80 p-4 rounded-2xl border border-purple-200 space-y-3">
+                    <h4 class="font-extrabold text-sm text-purple-950 flex items-center gap-1.5">
+                        <i data-lucide="smartphone" class="w-4 h-4 text-purple-600"></i>
+                        Datos y QR de Cobro Yape / Plin
+                    </h4>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">Celular Yape / Plin</label>
+                            <input type="text" id="cfg-wallet-phone" maxlength="20" placeholder="Ej: 987 654 321"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold outline-none focus:border-purple-500">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">Nombre del Titular</label>
+                            <input type="text" id="cfg-wallet-holder" maxlength="35" placeholder="Ej: Restaurante El Buen Sabor"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-medium outline-none focus:border-purple-500">
+                        </div>
+                    </div>
+
+                    <!-- Subida y Vista Previa del Código QR de Yape / Plin -->
+                    <div class="bg-white border border-purple-200 rounded-xl p-3 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <label class="block text-xs font-extrabold text-slate-800">Imagen de tu Código QR (Yape o Plin)</label>
+                                <p class="text-[11px] text-slate-500">Sube la captura de pantalla de tu QR para mostrarlo al cobrar.</p>
+                            </div>
+                            <button type="button" id="btn-remove-qr" onclick="removeWalletQr()"
+                                class="hidden px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-bold transition shrink-0">
+                                Quitar QR
+                            </button>
+                        </div>
+
+                        <div class="flex items-center gap-3">
+                            <div id="cfg-qr-preview-box" class="w-20 h-20 rounded-xl border-2 border-dashed border-purple-300 bg-purple-50/50 flex items-center justify-center overflow-hidden shrink-0">
+                                <img id="cfg-qr-preview-img" src="" alt="QR Yape" class="hidden w-full h-full object-contain">
+                                <i id="cfg-qr-placeholder-icon" data-lucide="qr-code" class="w-7 h-7 text-purple-400"></i>
+                            </div>
+                            <label class="flex-1 cursor-pointer bg-purple-100/70 hover:bg-purple-100 border border-purple-300 text-purple-900 font-bold text-xs py-2.5 px-3 rounded-xl text-center transition">
+                                <span>📷 Seleccionar Captura QR</span>
+                                <input type="file" id="cfg-wallet-qr-input" accept="image/*" onchange="handleQrFileUpload(event)" class="hidden">
+                            </label>
+                        </div>
+                    </div>
+
+                    <button onclick="saveWalletSettings()" class="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-2.5 rounded-xl text-sm transition">
+                        Guardar Datos y QR de Yape / Plin
+                    </button>
+                </div>
+
+                <!-- Sección Agregar Plato -->
+                <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                    <h4 class="font-extrabold text-sm text-slate-800 flex items-center gap-1.5">
+                        <i data-lucide="plus-circle" class="w-4 h-4 text-emerald-600"></i>
+                        Agregar Nuevo Plato al Menú
+                    </h4>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input type="text" id="new-dish-name" placeholder="Nombre (ej: Lomo Saltado)"
+                            class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-amber-500">
+                        <div class="flex gap-2">
+                            <input type="number" step="0.5" id="new-dish-price" placeholder="Precio (S/)"
+                                class="w-1/2 bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm outline-none focus:border-amber-500">
+                            <select id="new-dish-cat" class="w-1/2 bg-white border border-slate-300 rounded-xl px-2 py-2 text-sm outline-none focus:border-amber-500">
+                                <option value="Fondos">Fondos</option>
+                                <option value="Entradas">Entradas</option>
+                                <option value="Bebidas">Bebidas</option>
+                                <option value="Postres">Postres</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button onclick="addNewMenuItem()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl text-sm transition">
+                        Guardar Plato en la Nube
+                    </button>
+                </div>
+
+                <!-- Lista de Platos Actuales (Activar / Desactivar / Eliminar) -->
+                <div>
+                    <h4 class="font-extrabold text-sm text-slate-800 mb-2">Platos Disponibles en Carta</h4>
+                    <div id="admin-menu-list" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        <!-- Renderizado por JS -->
+                    </div>
+                </div>
+
+                <!-- Configuración de PINes de Seguridad de la Sala -->
+                <div class="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 space-y-3">
+                    <h4 class="font-extrabold text-sm text-amber-900 flex items-center gap-1.5">
+                        <i data-lucide="key-round" class="w-4 h-4 text-amber-600"></i>
+                        PINes de Acceso de esta Sala (<span id="admin-room-label"></span>)
+                    </h4>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">PIN Meseros (4 díg.)</label>
+                            <input type="text" inputmode="numeric" maxlength="4" id="cfg-waiter-pin"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-center font-bold tracking-widest">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">PIN Cocina/Admin (4 díg.)</label>
+                            <input type="text" inputmode="numeric" maxlength="4" id="cfg-kitchen-pin"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-center font-bold tracking-widest">
+                        </div>
+                    </div>
+                    <button onclick="saveSecurityPins()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-sm transition">
+                        Actualizar PINes de Seguridad
+                    </button>
+                </div>
+
+                <!-- Guía para Publicar en Wi-Fi / Configurar Firebase Propio -->
+                <details class="bg-slate-50 border border-slate-200 rounded-2xl p-4 group">
+                    <summary class="font-extrabold text-sm text-slate-900 cursor-pointer flex items-center justify-between list-none">
+                        <span class="flex items-center gap-2">
+                            <i data-lucide="wifi" class="w-4 h-4 text-sky-600"></i>
+                            <span>Publicar en Wi-Fi / Configurar Firebase Propio</span>
+                        </span>
+                        <span class="text-xs font-bold text-sky-600 group-open:rotate-180 transition-transform">▼</span>
+                    </summary>
+                    <div class="mt-3 pt-3 border-t border-slate-200 space-y-2.5 text-xs text-slate-700 leading-relaxed">
+                        <div class="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                            <p class="font-extrabold text-slate-900">1. Crea tu base de datos gratuita en Firebase:</p>
+                            <p>Ingresa a <strong>console.firebase.google.com</strong>, crea un proyecto gratis, activa <strong>Authentication (Anónimo)</strong> y <strong>Firestore Database</strong>. Luego copia el objeto <code class="bg-slate-100 px-1 rounded">firebaseConfig</code> de tu app web.</p>
+                        </div>
+                        <div class="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                            <p class="font-extrabold text-slate-900">2. Pega tus llaves en el archivo <code class="bg-slate-100 px-1 rounded">index.html</code>:</p>
+                            <p>Abre el código y busca el bloque marcado como <code class="bg-amber-100 text-amber-900 font-bold px-1 rounded">CONFIGURACIÓN DE FIREBASE PROPIA</code> al inicio del <code class="bg-slate-100 px-1 rounded">&lt;script&gt;</code> y pega tus credenciales.</p>
+                        </div>
+                        <div class="bg-white p-3 rounded-xl border border-slate-200 space-y-1">
+                            <p class="font-extrabold text-slate-900">3. Conecta los celulares al Wi-Fi del restaurante:</p>
+                            <p>Sube el archivo gratis a <strong>app.netlify.com/drop</strong> (o ábrelo en tu red Wi-Fi local). Abre el enlace en los celulares de meseros y la tablet de cocina usando el <strong>mismo Código de Sala</strong>.</p>
+                        </div>
+                    </div>
+                </details>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL DE COBRO / PAGO RÁPIDO (YAPE, PLIN, EFECTIVO Y PAGO MIXTO)      -->
+    <!-- ===================================================================== -->
+    <div id="payment-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-slide-up">
+            <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+                <div>
+                    <h3 class="font-extrabold text-base">Cobrar Cuenta</h3>
+                    <p id="pay-modal-subtitle" class="text-xs text-amber-400 font-semibold">Ticket #101 • Mesa 1</p>
+                </div>
+                <button type="button" onclick="closePaymentModal()" class="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+                <!-- Resumen de consumo -->
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-1.5">
+                    <div id="pay-modal-items" class="space-y-1 text-xs text-slate-700 max-h-28 overflow-y-auto"></div>
+                    <div class="border-t border-slate-200 pt-2 flex items-center justify-between">
+                        <span class="font-extrabold text-xs uppercase text-slate-500">Total a Cobrar:</span>
+                        <span id="pay-modal-total" class="text-2xl font-black text-slate-900">S/ 0.00</span>
+                    </div>
+                </div>
+
+                <!-- Selector Modo: Pago Único vs Dividir / Mixto -->
+                <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl gap-1">
+                    <button type="button" id="pay-mode-single" onclick="setPaymentMode('single')"
+                        class="py-2 px-3 rounded-lg text-xs font-extrabold bg-white text-slate-900 shadow-sm transition">
+                        Pago Completo
+                    </button>
+                    <button type="button" id="pay-mode-split" onclick="setPaymentMode('split')"
+                        class="py-2 px-3 rounded-lg text-xs font-extrabold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-1">
+                        <i data-lucide="split" class="w-3.5 h-3.5"></i>
+                        <span>Dividir / Mixto</span>
+                    </button>
+                </div>
+
+                <!-- Contenedor Pago Único -->
+                <div id="pay-single-container" class="space-y-3">
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="pay-btn-Yape" onclick="selectPaymentMethod('Yape')" class="pay-method-btn">
+                            <span>📱 Yape</span>
+                        </button>
+                        <button type="button" id="pay-btn-Plin" onclick="selectPaymentMethod('Plin')" class="pay-method-btn">
+                            <span>📲 Plin</span>
+                        </button>
+                        <button type="button" id="pay-btn-Efectivo" onclick="selectPaymentMethod('Efectivo')" class="pay-method-btn">
+                            <span>💵 Efectivo</span>
+                        </button>
+                        <button type="button" id="pay-btn-Transferencia / Otra Billetera" onclick="selectPaymentMethod('Transferencia / Otra Billetera')" class="pay-method-btn">
+                            <span>💳 POS / Otra</span>
+                        </button>
+                    </div>
+
+                    <!-- Panel Digital (Yape / Plin / POS) -->
+                    <div id="pay-panel-digital" class="space-y-3">
+                        <div id="digital-wallet-info-card" class="bg-purple-50 border border-purple-200 rounded-2xl p-3.5 text-center space-y-2">
+                            <span id="digital-wallet-badge" class="inline-block text-[10px] font-black uppercase tracking-widest bg-purple-600 text-white px-2.5 py-0.5 rounded-full">PAGO CON YAPE</span>
+
+                            <!-- Contenedor de QR guardado para mostrar al cliente -->
+                            <div id="pay-qr-display-box" class="hidden mx-auto w-44 h-44 bg-white p-2 rounded-2xl border border-purple-200 shadow-sm flex items-center justify-center">
+                                <img id="pay-qr-display-img" src="" alt="Código QR Yape / Plin" class="w-full h-full object-contain rounded-lg">
+                            </div>
+
+                            <div>
+                                <p id="digital-wallet-number" class="text-xl font-black text-slate-900 tracking-wider">999 888 777</p>
+                                <p id="digital-wallet-holder" class="text-xs font-semibold text-slate-600">Titular: Restaurante</p>
+                            </div>
+                            <p id="pay-qr-missing-hint" class="text-[11px] text-slate-500">
+                                💡 Puedes subir la imagen de tu QR en <strong>Menú / Caja → Datos Yape / Plin</strong>.
+                            </p>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Nombre de quien paga o N° Operación (opcional)</label>
+                            <input type="text" id="pay-digital-ref" maxlength="40"
+                                class="w-full border border-slate-300 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-sm outline-none"
+                                placeholder="Ej: Juan Pérez / Op. 482910">
+                        </div>
+                    </div>
+
+                    <!-- Panel Efectivo -->
+                    <div id="pay-panel-cash" class="hidden space-y-3 bg-emerald-50/60 border border-emerald-200 rounded-2xl p-3.5">
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" onclick="setExactCash()" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-extrabold">Exacto</button>
+                            <button type="button" onclick="setCashAmount(10)" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold">S/ 10</button>
+                            <button type="button" onclick="setCashAmount(20)" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold">S/ 20</button>
+                            <button type="button" onclick="setCashAmount(50)" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold">S/ 50</button>
+                            <button type="button" onclick="setCashAmount(100)" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold">S/ 100</button>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3 items-center">
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 mb-1">Efectivo Recibido (S/)</label>
+                                <input type="number" step="0.5" id="pay-cash-received" oninput="calculateCashChange()"
+                                    class="w-full bg-white border border-slate-300 focus:border-emerald-500 rounded-xl px-3 py-2 text-base font-black outline-none"
+                                    placeholder="0.00">
+                            </div>
+                            <div class="bg-white border border-emerald-200 rounded-xl p-2.5 text-right">
+                                <span class="block text-[10px] font-bold uppercase text-slate-500">Vuelto a Entregar</span>
+                                <span id="pay-cash-change" class="text-xl font-black text-emerald-600">S/ 0.00</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Contenedor Pago Mixto / División de Cuenta -->
+                <div id="pay-split-container" class="hidden space-y-3 bg-indigo-50/60 border border-indigo-200 rounded-2xl p-3.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-extrabold uppercase text-indigo-900">Calculadora división:</span>
+                        <div class="flex gap-1">
+                            <button type="button" onclick="splitEqually(2)" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-indigo-800">÷ 2</button>
+                            <button type="button" onclick="splitEqually(3)" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-indigo-800">÷ 3</button>
+                            <button type="button" onclick="splitEqually(4)" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-indigo-800">÷ 4</button>
+                        </div>
+                    </div>
+                    <p id="split-per-person-hint" class="hidden text-xs font-bold text-indigo-700 bg-white px-2.5 py-1.5 rounded-lg border border-indigo-100"></p>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] font-bold text-purple-800 mb-1">Monto Yape (S/)</label>
+                            <input type="number" step="0.5" id="split-yape" oninput="recalcSplitTotals()" placeholder="0.00"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-cyan-800 mb-1">Monto Plin (S/)</label>
+                            <input type="number" step="0.5" id="split-plin" oninput="recalcSplitTotals()" placeholder="0.00"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-emerald-800 mb-1">Monto Efectivo (S/)</label>
+                            <input type="number" step="0.5" id="split-cash" oninput="recalcSplitTotals()" placeholder="0.00"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-amber-800 mb-1">POS / Otros (S/)</label>
+                            <input type="number" step="0.5" id="split-other" oninput="recalcSplitTotals()" placeholder="0.00"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold outline-none">
+                        </div>
+                    </div>
+
+                    <!-- Vista rápida de QR y número Yape/Plin cuando se asigna monto digital en pago mixto -->
+                    <div id="split-digital-qr-box" class="hidden bg-white border border-purple-200 rounded-2xl p-3 flex items-center gap-3">
+                        <img id="split-qr-img" src="" alt="QR Yape/Plin" class="hidden w-20 h-20 object-contain rounded-xl border border-slate-200 shrink-0">
+                        <div class="min-w-0 text-xs">
+                            <span class="font-black text-purple-800 uppercase block">Datos Yape / Plin</span>
+                            <p id="split-wallet-phone" class="font-black text-sm text-slate-900 mt-0.5">999 888 777</p>
+                            <p id="split-wallet-holder" class="text-slate-600 truncate">Titular: Restaurante</p>
+                        </div>
+                    </div>
+
+                    <input type="text" id="split-ref-note" maxlength="45" placeholder="Nota o referencia del pago mixto (opcional)"
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs outline-none">
+                    <div class="bg-white rounded-xl p-2.5 border border-indigo-200 text-center">
+                        <span id="split-balance-text" class="text-sm font-black text-rose-600">Falta asignar: S/ 0.00</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-200">
+                <button type="button" id="btn-confirm-payment" onclick="confirmOrderPayment()"
+                    class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:text-slate-500 text-white font-extrabold py-3.5 rounded-2xl shadow-lg flex items-center justify-center gap-2 text-sm sm:text-base transition active:scale-95 cursor-pointer">
+                    <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                    <span>Registrar Pago y Cerrar Cuenta</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL DE COMPROBANTE / PRE-CUENTA (IMPRESIÓN 80MM Y WHATSAPP)         -->
+    <!-- ===================================================================== -->
+    <div id="receipt-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl animate-slide-up space-y-4">
+            <div class="flex items-start justify-between gap-2">
+                <div>
+                    <h3 class="font-extrabold text-base text-slate-900">Resumen de Ticket</h3>
+                    <p id="receipt-meta" class="text-[11px] text-slate-500 font-medium">Ticket #101</p>
+                </div>
+                <button type="button" onclick="closeReceiptModal()" class="p-1.5 rounded-xl bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div id="receipt-body" class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2"></div>
+
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="printCurrentReceipt()"
+                    class="bg-slate-900 hover:bg-slate-800 text-white font-extrabold py-3 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="printer" class="w-4 h-4 text-amber-400"></i>
+                    <span>Imprimir 80mm</span>
+                </button>
+                <button type="button" onclick="shareReceiptWhatsApp()"
+                    class="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-3 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="share-2" class="w-4 h-4"></i>
+                    <span>WhatsApp</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL DE REGISTRO DE GASTOS / CAJA CHICA                              -->
+    <!-- ===================================================================== -->
+    <div id="expense-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl animate-slide-up space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="font-extrabold text-base text-slate-900">Registrar Gasto del Día</h3>
+                <button type="button" onclick="closeExpenseModal()" class="p-1.5 rounded-xl bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Concepto del gasto</label>
+                    <input type="text" id="expense-desc" maxlength="50" placeholder="Ej: Compra de limones, hielo, gas..."
+                        class="w-full border border-slate-300 focus:border-rose-500 rounded-xl px-3.5 py-2.5 text-sm outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Monto (S/)</label>
+                        <input type="number" step="0.5" id="expense-amount" placeholder="0.00"
+                            class="w-full border border-slate-300 focus:border-rose-500 rounded-xl px-3 py-2.5 text-sm font-black outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Origen del dinero</label>
+                        <select id="expense-source" class="w-full border border-slate-300 rounded-xl px-2.5 py-2.5 text-xs font-bold outline-none bg-white">
+                            <option value="Efectivo Caja">Efectivo Caja</option>
+                            <option value="Yape / Cuenta">Yape / Cuenta</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-2 pt-1">
+                <button type="button" onclick="closeExpenseModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm">Cancelar</button>
+                <button type="button" id="btn-save-expense" onclick="saveDailyExpense()"
+                    class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm">
+                    Guardar Gasto
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- LÓGICA DE APLICACIÓN + SINCRONIZACIÓN FIREBASE EN TIEMPO REAL         -->
+    <!-- ===================================================================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // =================================================================
+        // === CONFIGURACIÓN DE FIREBASE PROPIA (PARA TU RESTAURANTE) ===
+        // Si descargas este archivo para usarlo en tu Wi-Fi o Netlify/Vercel,
+        // reemplaza `null` con el objeto `firebaseConfig` de tu consola de Firebase:
+        // const CUSTOM_FIREBASE_CONFIG = {
+        //     apiKey: "TU_API_KEY",
+        //     authDomain: "tu-proyecto.firebaseapp.com",
+        //     projectId: "tu-proyecto",
+        //     storageBucket: "tu-proyecto.appspot.com",
+        //     messagingSenderId: "123456789",
+        //     appId: "1:123456789:web:abcdef"
+        // };
+        // =================================================================
+        const CUSTOM_FIREBASE_CONFIG = null;
+
+        // Configuración Firebase provista por el entorno (fallback automático)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'comandapro-kds-restaurant';
+        const firebaseConfig = CUSTOM_FIREBASE_CONFIG || (typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null);
+
+        let app, auth, db;
+        let currentUser = null;
+
+        // Estado Global de la App
+        const state = {
+            roomCode: 'RESTAURANTE01',
+            role: 'waiter', // 'waiter' | 'kitchen'
+            staffName: 'Mesero 1',
+            soundEnabled: true,
+            selectedTable: 'Mesa 1',
+            selectedCategory: 'Todos',
+            kitchenFilter: 'all',
+            cart: [], // { id, name, price, qty, note }
+            editingNoteIndex: null,
+            payingOrderId: null,
+            viewingReceiptOrderId: null,
+            paymentMode: 'single', // 'single' | 'split'
+            selectedPaymentMethod: 'Yape',
+            menuItems: [],
+            orders: [],
+            expenses: [],
+            pendingQrDataUrl: null,
+            roomSettings: {
+                waiterPin: '1111',
+                kitchenPin: '2222',
+                orderCounter: 100,
+                walletPhone: '999 888 777',
+                walletHolder: 'Restaurante ComandaPro',
+                qrDataUrl: ''
+            },
+            unsubOrders: null,
+            unsubExpenses: null,
+            unsubMenu: null,
+            unsubSettings: null,
+            initialOrdersLoaded: false,
+            knownOrderIds: new Set()
+        };
+
+        // Helper para obtener fecha local YYYY-MM-DD
+        function getTodayDateKey() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        // Menú inicial predeterminado en Soles (S/)
+        const DEFAULT_MENU = [
+            { name: 'Ceviche Clásico', price: 25.00, category: 'Entradas', active: true },
+            { name: 'Tequeños de Queso (6u)', price: 14.00, category: 'Entradas', active: true },
+            { name: 'Papa a la Huancaína', price: 12.00, category: 'Entradas', active: true },
+            { name: 'Lomo Saltado', price: 28.00, category: 'Fondos', active: true },
+            { name: 'Arroz con Pollo', price: 22.00, category: 'Fondos', active: true },
+            { name: 'Ají de Gallina', price: 22.00, category: 'Fondos', active: true },
+            { name: 'Hamburguesa Artesanal', price: 20.00, category: 'Fondos', active: true },
+            { name: 'Milanesa con Papas', price: 21.00, category: 'Fondos', active: true },
+            { name: 'Chicha Morada (Jarra)', price: 12.00, category: 'Bebidas', active: true },
+            { name: 'Limonada Frozen', price: 8.00, category: 'Bebidas', active: true },
+            { name: 'Agua Mineral', price: 4.00, category: 'Bebidas', active: true },
+            { name: 'Inca Kola / Gaseosa 500ml', price: 5.00, category: 'Bebidas', active: true },
+            { name: 'Suspiro a la Limeña', price: 10.00, category: 'Postres', active: true },
+            { name: 'Torta de Chocolate', price: 11.00, category: 'Postres', active: true }
+        ];
+
+        const TABLES = [
+            'Mesa 1', 'Mesa 2', 'Mesa 3', 'Mesa 4', 'Mesa 5', 'Mesa 6',
+            'Mesa 7', 'Mesa 8', 'Mesa 9', 'Mesa 10', 'Mesa 11', 'Mesa 12',
+            'Barra 1', 'Barra 2', 'Para Llevar / Delivery'
+        ];
+
+        // =================================================================
+        // SISTEMA DE ALERTAS VISUALES (TOAST) Y SONIDO SINTÉTICO (WEB AUDIO)
+        // =================================================================
+        let audioCtx = null;
+        window.playSound = (type = 'tap') => {
+            if (!state.soundEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    audioCtx = new AudioContext();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'newOrder') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(587.33, now);
+                    osc.frequency.setValueAtTime(880, now + 0.12);
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+                    osc.start(now);
+                    osc.stop(now + 0.45);
+                } else if (type === 'ready') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.1);
+                    osc.frequency.setValueAtTime(783.99, now + 0.2);
+                    gain.gain.setValueAtTime(0.22, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+                    osc.start(now);
+                    osc.stop(now + 0.4);
+                } else {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(440, now);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+                    osc.start(now);
+                    osc.stop(now + 0.08);
+                }
+            } catch (e) {
+                // Ignorar bloqueo de audio antes de interacción
+            }
+        };
+
+        window.toggleSound = () => {
+            state.soundEnabled = !state.soundEnabled;
+            const icon = document.getElementById('icon-sound');
+            const btn = document.getElementById('btn-toggle-sound');
+            if (state.soundEnabled) {
+                icon.setAttribute('data-lucide', 'volume-2');
+                btn.classList.replace('text-slate-500', 'text-emerald-400');
+                playSound('tap');
+                showToast('Alertas sonoras activadas', 'info');
+            } else {
+                icon.setAttribute('data-lucide', 'volume-x');
+                btn.classList.replace('text-emerald-400', 'text-slate-500');
+                showToast('Alertas sonoras silenciadas', 'info');
+            }
+            lucide.createIcons();
+        };
+
+        window.showToast = (message, type = 'info') => {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const colors = {
+                success: 'bg-emerald-600 text-white border-emerald-400',
+                error: 'bg-rose-600 text-white border-rose-400',
+                warning: 'bg-amber-500 text-slate-950 border-amber-300',
+                info: 'bg-slate-900 text-white border-slate-700'
+            };
+            const el = document.createElement('div');
+            el.className = `${colors[type] || colors.info} border px-4 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-bold text-center animate-slide-up`;
+            el.textContent = message;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.25s';
+                setTimeout(() => el.remove(), 250);
+            }, 3000);
+        };
+
+        // =================================================================
+        // INICIALIZACIÓN FIREBASE Y AUTENTICACIÓN DE SALA
+        // =================================================================
+        async function initFirebase() {
+            const loadingScreen = document.getElementById('loading-screen');
+            const loginScreen = document.getElementById('login-screen');
+            const statusText = document.getElementById('loading-status');
+
+            try {
+                if (!firebaseConfig) {
+                    throw new Error('Configuración de Firebase no disponible');
+                }
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        currentUser = user;
+                        loadingScreen.classList.add('hidden');
+                        loginScreen.classList.remove('hidden');
+                        const dateInput = document.getElementById('history-date-filter');
+                        if (dateInput && !dateInput.value) dateInput.value = getTodayDateKey();
+                    }
+                });
+            } catch (err) {
+                console.error('Error iniciando Firebase:', err);
+                if (statusText) {
+                    statusText.textContent = 'Error de conexión con el servidor. Recarga la página.';
+                }
+            }
+        }
+
+        window.selectRole = (role) => {
+            state.role = role;
+            const btnWaiter = document.getElementById('role-btn-waiter');
+            const btnKitchen = document.getElementById('role-btn-kitchen');
+            const pinInput = document.getElementById('login-pin');
+            const waiterBox = document.getElementById('waiter-name-box');
+
+            if (role === 'waiter') {
+                btnWaiter.className = 'role-card flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-amber-500 bg-amber-500/15 text-amber-300 transition active:scale-95';
+                btnKitchen.className = 'role-card flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-slate-700 bg-slate-900/60 text-slate-400 hover:border-slate-500 transition active:scale-95';
+                pinInput.value = '1111';
+                waiterBox.classList.remove('hidden');
+            } else {
+                btnKitchen.className = 'role-card flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-amber-500 bg-amber-500/15 text-amber-300 transition active:scale-95';
+                btnWaiter.className = 'role-card flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-slate-700 bg-slate-900/60 text-slate-400 hover:border-slate-500 transition active:scale-95';
+                pinInput.value = '2222';
+                waiterBox.classList.add('hidden');
+            }
+        };
+
+        window.handleLogin = async () => {
+            if (!currentUser) {
+                showToast('Aún conectando con el servidor...', 'warning');
+                return;
+            }
+            const rawRoom = document.getElementById('login-room-code').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+            const pin = document.getElementById('login-pin').value.trim();
+            const staffName = document.getElementById('login-staff-name').value.trim() || 'Mesero 1';
+
+            if (!rawRoom) {
+                showToast('Ingresa un Código de Sala válido', 'error');
+                return;
+            }
+            if (!/^\d{4}$/.test(pin)) {
+                showToast('Ingresa un PIN de 4 dígitos', 'error');
+                return;
+            }
+
+            state.roomCode = rawRoom;
+            state.staffName = staffName;
+
+            try {
+                const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_config`, 'settings');
+                const snap = await getDoc(settingsRef);
+
+                if (!snap.exists()) {
+                    await setDoc(settingsRef, state.roomSettings);
+                } else {
+                    state.roomSettings = { ...state.roomSettings, ...snap.data() };
+                }
+
+                const expectedPin = state.role === 'waiter' ? state.roomSettings.waiterPin : state.roomSettings.kitchenPin;
+                if (pin !== expectedPin) {
+                    showToast(`PIN incorrecto para ${state.role === 'waiter' ? 'Mesero' : 'Cocina'}`, 'error');
+                    return;
+                }
+
+                playSound('ready');
+                enterRoom();
+            } catch (err) {
+                console.error('Error al ingresar a sala:', err);
+                showToast('Error al verificar credenciales de sala', 'error');
+            }
+        };
+
+        function enterRoom() {
+            document.getElementById('login-screen')?.classList.add('hidden');
+            document.getElementById('main-app')?.classList.remove('hidden');
+            const badgeEl = document.getElementById('header-room-badge');
+            if (badgeEl) badgeEl.textContent = state.roomCode;
+
+            const viewWaiter = document.getElementById('view-waiter');
+            const viewKitchen = document.getElementById('view-kitchen');
+            const roleLabel = document.getElementById('header-role-label');
+
+            if (state.role === 'waiter') {
+                viewWaiter?.classList.remove('hidden');
+                viewKitchen?.classList.add('hidden');
+                if (roleLabel) roleLabel.textContent = `Salón • ${state.staffName}`;
+                const waiterNameEl = document.getElementById('cart-waiter-name');
+                if (waiterNameEl) waiterNameEl.textContent = state.staffName;
+                switchWaiterTab('new');
+            } else {
+                viewKitchen?.classList.remove('hidden');
+                viewWaiter?.classList.add('hidden');
+                if (roleLabel) roleLabel.textContent = 'Pantalla Cocina (KDS)';
+            }
+
+            subscribeToRoomData();
+            lucide.createIcons();
+        }
+
+        window.logout = () => {
+            if (state.unsubOrders) state.unsubOrders();
+            if (state.unsubExpenses) state.unsubExpenses();
+            if (state.unsubMenu) state.unsubMenu();
+            if (state.unsubSettings) state.unsubSettings();
+
+            state.initialOrdersLoaded = false;
+            state.knownOrderIds.clear();
+            state.orders = [];
+            state.expenses = [];
+            state.cart = [];
+
+            document.getElementById('main-app').classList.add('hidden');
+            document.getElementById('login-screen').classList.remove('hidden');
+        };
+
+        function subscribeToRoomData() {
+            // 1. Suscripción a configuración de sala
+            const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_config`, 'settings');
+            state.unsubSettings = onSnapshot(settingsRef, (snap) => {
+                if (snap.exists()) {
+                    state.roomSettings = { ...state.roomSettings, ...snap.data() };
+                }
+            });
+
+            // 2. Suscripción al menú de platos
+            const menuCol = collection(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_menu`);
+            state.unsubMenu = onSnapshot(menuCol, async (snapshot) => {
+                if (snapshot.empty) {
+                    for (const item of DEFAULT_MENU) {
+                        await addDoc(menuCol, item);
+                    }
+                    return;
+                }
+                state.menuItems = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                renderCategoryTabs();
+                renderMenuGrid();
+                renderAdminMenuList();
+            });
+
+            // 3. Suscripción en tiempo real a los pedidos
+            const ordersCol = collection(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_orders`);
+            state.unsubOrders = onSnapshot(ordersCol, (snapshot) => {
+                const updatedOrders = [];
+                let hasNewForKitchen = false;
+                let hasReadyForWaiter = false;
+
+                snapshot.docChanges().forEach((change) => {
+                    const data = change.doc.data();
+                    if (state.initialOrdersLoaded) {
+                        if (change.type === 'added' && data.status === 'pendiente') {
+                            hasNewForKitchen = true;
+                        }
+                        if (change.type === 'modified') {
+                            if (data.status === 'pendiente') hasNewForKitchen = true;
+                            if (data.status === 'listo') hasReadyForWaiter = true;
+                        }
+                    }
+                });
+
+                snapshot.forEach((docSnap) => {
+                    updatedOrders.push({ id: docSnap.id, ...docSnap.data() });
+                });
+
+                state.orders = updatedOrders;
+                state.initialOrdersLoaded = true;
+
+                if (state.role === 'kitchen' && hasNewForKitchen) {
+                    playSound('newOrder');
+                    showToast('🔥 ¡Nuevo pedido recibido en cocina!', 'warning');
+                }
+                if (state.role === 'waiter' && hasReadyForWaiter) {
+                    playSound('ready');
+                    showToast('✅ ¡Un pedido está LISTO para servir!', 'success');
+                }
+
+                renderTableSelector();
+                renderCart();
+                renderWaiterOrders();
+                renderKitchenBoard();
+                renderHistoryView();
+            });
+
+            // 4. Suscripción a gastos diarios
+            const expensesCol = collection(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_expenses`);
+            state.unsubExpenses = onSnapshot(expensesCol, (snapshot) => {
+                state.expenses = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                renderHistoryView();
+            });
+        }
+
+        // =================================================================
+        // MAPA DE MESAS, CUENTAS ABIERTAS Y MENÚ DEL MESERO
+        // =================================================================
+        function getOpenTabForTable(tableName) {
+            if (tableName === 'Para Llevar / Delivery') return null;
+            return state.orders.find(o => o.table === tableName && o.status !== 'pagado') || null;
+        }
+
+        function renderTableSelector() {
+            const grid = document.getElementById('table-selector-grid');
+            if (!grid) return;
+
+            grid.innerHTML = TABLES.map(table => {
+                const openOrder = getOpenTabForTable(table);
+                const isSelected = state.selectedTable === table;
+                const isReady = openOrder && openOrder.status === 'listo';
+
+                let statusDot = 'bg-slate-300';
+                let subText = 'Libre';
+                let cardStyle = isSelected
+                    ? 'border-2 border-slate-900 bg-slate-900 text-white shadow-sm'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-400';
+
+                if (openOrder) {
+                    statusDot = isReady ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500';
+                    subText = `S/ ${Number(openOrder.total || 0).toFixed(2)}`;
+                    if (!isSelected) {
+                        cardStyle = isReady
+                            ? 'border-2 border-emerald-400 bg-emerald-50 text-emerald-950'
+                            : 'border-2 border-amber-400 bg-amber-50 text-amber-950';
+                    }
+                }
+
+                return `
+                    <button type="button" onclick="selectTable('${table}')"
+                        class="${cardStyle} p-2.5 rounded-xl text-left transition active:scale-95 flex flex-col justify-between">
+                        <div class="flex items-center justify-between gap-1 w-full">
+                            <span class="font-extrabold text-xs truncate">${table}</span>
+                            <span class="w-2.5 h-2.5 rounded-full shrink-0 ${statusDot}"></span>
+                        </div>
+                        <span class="text-[11px] font-bold mt-1 opacity-85">${subText}</span>
+                    </button>
+                `;
+            }).join('');
+
+            updateOpenTabBanner();
+        }
+
+        window.selectTable = (table) => {
+            state.selectedTable = table;
+            document.getElementById('cart-table-badge').textContent = table;
+            document.getElementById('mobile-cart-table').textContent = table;
+            playSound('tap');
+            renderTableSelector();
+            renderCart();
+        };
+
+        function updateOpenTabBanner() {
+            const banner = document.getElementById('open-tab-banner');
+            const summary = document.getElementById('open-tab-summary');
+            const btnText = document.getElementById('btn-send-order-text');
+            if (!banner) return;
+
+            const openOrder = getOpenTabForTable(state.selectedTable);
+            if (openOrder) {
+                const nextRound = (openOrder.roundCount || 1) + 1;
+                banner.classList.remove('hidden');
+                summary.textContent = `Acumulado: S/ ${Number(openOrder.total || 0).toFixed(2)} • Nuevos platos irán como Ronda ${nextRound}.`;
+                if (btnText) btnText.textContent = `Sumar Ronda ${nextRound} a Cocina`;
+            } else {
+                banner.classList.add('hidden');
+                if (btnText) btnText.textContent = 'Enviar a Cocina';
+            }
+        }
+
+        window.openSelectedTableAccount = () => {
+            const openOrder = getOpenTabForTable(state.selectedTable);
+            if (openOrder) {
+                openPaymentModal(openOrder.id);
+            }
+        };
+
+        function renderCategoryTabs() {
+            const container = document.getElementById('category-tabs');
+            if (!container) return;
+            const categories = ['Todos', ...new Set(state.menuItems.map(i => i.category))];
+
+            container.innerHTML = categories.map(cat => {
+                const active = state.selectedCategory === cat;
+                return `
+                    <button type="button" onclick="selectCategory('${cat}')"
+                        class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition ${active ? 'bg-amber-500 text-slate-950 shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                        ${cat}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        window.selectCategory = (cat) => {
+            state.selectedCategory = cat;
+            renderCategoryTabs();
+            renderMenuGrid();
+        };
+
+        window.renderMenuGrid = () => {
+            const grid = document.getElementById('menu-items-grid');
+            if (!grid) return;
+            const query = (document.getElementById('menu-search')?.value || '').toLowerCase().trim();
+
+            const items = state.menuItems.filter(item => {
+                const matchesCat = state.selectedCategory === 'Todos' || item.category === state.selectedCategory;
+                const matchesQuery = !query || item.name.toLowerCase().includes(query);
+                return matchesCat && matchesQuery;
+            });
+
+            if (items.length === 0) {
+                grid.innerHTML = `<p class="col-span-full text-center text-xs text-slate-400 py-8">No se encontraron platos con ese filtro.</p>`;
+                return;
+            }
+
+            grid.innerHTML = items.map(item => {
+                const isAvailable = item.active !== false;
+                return `
+                    <button type="button" ${isAvailable ? `onclick="addToCart('${item.id}')"` : 'disabled'}
+                        class="text-left p-3 rounded-2xl border transition flex flex-col justify-between min-h-[92px] ${isAvailable ? 'bg-slate-50 hover:bg-amber-50 border-slate-200 hover:border-amber-400 active:scale-95 cursor-pointer' : 'bg-slate-100 border-slate-200 opacity-50 cursor-not-allowed'}">
+                        <div>
+                            <span class="text-[10px] font-bold uppercase text-slate-400">${item.category}</span>
+                            <h3 class="font-extrabold text-xs sm:text-sm text-slate-900 leading-tight mt-0.5">${item.name}</h3>
+                        </div>
+                        <div class="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-200/60">
+                            <span class="font-black text-sm text-amber-700">S/ ${Number(item.price).toFixed(2)}</span>
+                            ${isAvailable
+                                ? '<span class="w-6 h-6 rounded-lg bg-slate-900 text-white flex items-center justify-center font-black text-sm">+</span>'
+                                : '<span class="text-[10px] font-extrabold text-rose-600 uppercase">Agotado</span>'}
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        };
+
+        // =================================================================
+        // GESTIÓN DEL CARRITO / COMANDA ACTUAL DEL MESERO
+        // =================================================================
+        window.addToCart = (itemId) => {
+            const dish = state.menuItems.find(m => m.id === itemId);
+            if (!dish || dish.active === false) return;
+
+            const existingIdx = state.cart.findIndex(c => c.id === dish.id && !c.note);
+            if (existingIdx >= 0) {
+                state.cart[existingIdx].qty += 1;
+            } else {
+                state.cart.push({
+                    id: dish.id,
+                    name: dish.name,
+                    price: Number(dish.price),
+                    qty: 1,
+                    note: ''
+                });
+            }
+            playSound('tap');
+            renderCart();
+        };
+
+        window.updateCartQty = (idx, delta) => {
+            if (!state.cart[idx]) return;
+            state.cart[idx].qty += delta;
+            if (state.cart[idx].qty <= 0) {
+                state.cart.splice(idx, 1);
+            }
+            playSound('tap');
+            renderCart();
+        };
+
+        window.clearCart = () => {
+            state.cart = [];
+            document.getElementById('order-general-note').value = '';
+            renderCart();
+        };
+
+        window.openItemNoteModal = (idx) => {
+            const item = state.cart[idx];
+            if (!item) return;
+            state.editingNoteIndex = idx;
+            document.getElementById('note-modal-dish-title').textContent = `Nota: ${item.name}`;
+            document.getElementById('item-note-input').value = item.note || '';
+            document.getElementById('item-note-modal').classList.remove('hidden');
+            document.getElementById('item-note-input').focus();
+        };
+
+        window.closeItemNoteModal = () => {
+            document.getElementById('item-note-modal').classList.add('hidden');
+            state.editingNoteIndex = null;
+        };
+
+        window.appendQuickNote = (text) => {
+            const input = document.getElementById('item-note-input');
+            input.value = input.value ? `${input.value}, ${text}` : text;
+        };
+
+        window.saveItemNote = () => {
+            if (state.editingNoteIndex !== null && state.cart[state.editingNoteIndex]) {
+                state.cart[state.editingNoteIndex].note = document.getElementById('item-note-input').value.trim();
+                renderCart();
+            }
+            closeItemNoteModal();
+        };
+
+        function renderCart() {
+            const listEl = document.getElementById('cart-items-list');
+            const totalEl = document.getElementById('cart-total-amount');
+            const sendBtn = document.getElementById('btn-send-order');
+            const mobCount = document.getElementById('mobile-cart-count');
+            const mobTotal = document.getElementById('mobile-cart-total');
+
+            const totalQty = state.cart.reduce((acc, i) => acc + i.qty, 0);
+            const totalPrice = state.cart.reduce((acc, i) => acc + (i.price * i.qty), 0);
+
+            if (totalEl) totalEl.textContent = `S/ ${totalPrice.toFixed(2)}`;
+            if (mobCount) mobCount.textContent = totalQty;
+            if (mobTotal) mobTotal.textContent = `S/ ${totalPrice.toFixed(2)}`;
+            if (sendBtn) sendBtn.disabled = state.cart.length === 0;
+
+            if (!listEl) return;
+
+            if (state.cart.length === 0) {
+                listEl.innerHTML = `
+                    <div class="py-8 text-center text-slate-400">
+                        <p class="text-xs font-bold">Comanda vacía</p>
+                        <p class="text-[11px] mt-0.5">Toca los platos del menú para agregarlos.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            listEl.innerHTML = state.cart.map((item, idx) => `
+                <div class="pt-2.5 first:pt-0 flex items-start justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                        <p class="font-extrabold text-sm text-slate-900 truncate">${item.name}</p>
+                        <p class="text-xs font-bold text-slate-500">S/ ${(item.price * item.qty).toFixed(2)}</p>
+                        ${item.note ? `<p class="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded mt-1 inline-block">📝 ${item.note}</p>` : ''}
+                        <button type="button" onclick="openItemNoteModal(${idx})" class="block text-[11px] font-bold text-sky-600 hover:underline mt-1">
+                            ${item.note ? 'Editar nota' : '+ Agregar nota'}
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0">
+                        <button type="button" onclick="updateCartQty(${idx}, -1)" class="w-7 h-7 rounded-lg bg-white font-black text-slate-700 shadow-xs">-</button>
+                        <span class="w-6 text-center font-black text-sm">${item.qty}</span>
+                        <button type="button" onclick="updateCartQty(${idx}, 1)" class="w-7 h-7 rounded-lg bg-slate-900 text-white font-black">+</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.scrollToCart = () => {
+            document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth' });
+        };
+
+        window.submitOrderToKitchen = async () => {
+            if (!currentUser || state.cart.length === 0) return;
+
+            const btn = document.getElementById('btn-send-order');
+            btn.disabled = true;
+
+            try {
+                const generalNote = document.getElementById('order-general-note').value.trim();
+                const customerName = document.getElementById('order-customer-name').value.trim();
+                const existingOpenOrder = getOpenTabForTable(state.selectedTable);
+
+                if (existingOpenOrder) {
+                    // Sumar ronda a la cuenta abierta existente en esa mesa
+                    const nextRound = (existingOpenOrder.roundCount || 1) + 1;
+                    const newItemsWithRound = state.cart.map(it => ({ ...it, round: nextRound }));
+                    const mergedItems = [...(existingOpenOrder.items || []), ...newItemsWithRound];
+                    const newTotal = mergedItems.reduce((acc, it) => acc + (Number(it.price) * it.qty), 0);
+
+                    const orderRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_orders`, existingOpenOrder.id);
+                    await updateDoc(orderRef, {
+                        items: mergedItems,
+                        total: Number(newTotal.toFixed(2)),
+                        roundCount: nextRound,
+                        status: 'pendiente',
+                        kitchenQueueAt: Date.now(),
+                        generalNote: generalNote ? `${existingOpenOrder.generalNote ? existingOpenOrder.generalNote + ' | ' : ''}R${nextRound}: ${generalNote}` : (existingOpenOrder.generalNote || ''),
+                        updatedAt: Date.now()
+                    });
+
+                    playSound('ready');
+                    showToast(`🔥 Ronda ${nextRound} enviada a cocina para ${state.selectedTable}`, 'success');
+                } else {
+                    // Crear nuevo ticket de pedido
+                    const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_config`, 'settings');
+                    const nextOrderNum = (state.roomSettings.orderCounter || 100) + 1;
+                    await updateDoc(settingsRef, { orderCounter: nextOrderNum });
+
+                    const total = state.cart.reduce((acc, it) => acc + (it.price * it.qty), 0);
+                    const ordersCol = collection(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_orders`);
+                    await addDoc(ordersCol, {
+                        orderNumber: nextOrderNum,
+                        table: state.selectedTable,
+                        customerName,
+                        waiterName: state.staffName,
+                        items: state.cart.map(it => ({ ...it, round: 1 })),
+                        total: Number(total.toFixed(2)),
+                        generalNote,
+                        roundCount: 1,
+                        status: 'pendiente',
+                        dateKey: getTodayDateKey(),
+                        createdAt: Date.now(),
+                        kitchenQueueAt: Date.now(),
+                        updatedAt: Date.now()
+                    });
+
+                    playSound('ready');
+                    showToast(`✅ Pedido #${nextOrderNum} (${state.selectedTable}) enviado a cocina`, 'success');
+                }
+
+                state.cart = [];
+                document.getElementById('order-general-note').value = '';
+                document.getElementById('order-customer-name').value = '';
+                renderCart();
+            } catch (err) {
+                console.error('Error enviando pedido:', err);
+                showToast('Error al enviar pedido a cocina', 'error');
+            } finally {
+                btn.disabled = state.cart.length === 0;
+            }
+        };
+
+        // =================================================================
+        // RELOJ EN VIVO DE COCINA Y CRONÓMETROS DE TICKETS
+        // =================================================================
+        setInterval(() => {
+            const clockEl = document.getElementById('kitchen-clock');
+            if (clockEl) {
+                clockEl.textContent = new Date().toLocaleTimeString('es-PE', { hour12: false });
+            }
+            document.querySelectorAll('[data-order-timestamp]').forEach(el => {
+                const ts = Number(el.getAttribute('data-order-timestamp'));
+                if (!ts) return;
+                const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+                const mins = String(Math.floor(diffSec / 60)).padStart(2, '0');
+                const secs = String(diffSec % 60).padStart(2, '0');
+                el.textContent = `${mins}:${secs}`;
+            });
+        }, 1000);
+
+        // =================================================================
+        // PESTAÑAS MESERO: TOMAR PEDIDO / COCINA Y COBRAR + HISTORIAL MODAL
+        // =================================================================
+        window.switchWaiterTab = (tab) => {
+            const tabs = {
+                new: { btn: document.getElementById('tab-waiter-new'), sec: document.getElementById('waiter-section-new') },
+                status: { btn: document.getElementById('tab-waiter-status'), sec: document.getElementById('waiter-section-status') }
+            };
+            const mobBar = document.getElementById('mobile-cart-bar');
+            const histSec = document.getElementById('waiter-section-history');
+            if (histSec) histSec.classList.add('hidden');
+
+            Object.entries(tabs).forEach(([key, obj]) => {
+                if (!obj.btn || !obj.sec) return;
+                if (key === tab) {
+                    obj.btn.className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold bg-white text-slate-900 shadow-sm transition flex items-center justify-center gap-1.5 relative';
+                    obj.sec.classList.remove('hidden');
+                } else {
+                    obj.btn.className = 'flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-1.5 relative';
+                    obj.sec.classList.add('hidden');
+                }
+            });
+
+            if (mobBar) {
+                if (tab === 'new') mobBar.classList.remove('hidden');
+                else mobBar.classList.add('hidden');
+            }
+        };
+
+        window.openHistoryFromAdmin = () => {
+            closeAdminModal();
+            const histSec = document.getElementById('waiter-section-history');
+            if (histSec) {
+                document.getElementById('view-kitchen').classList.add('hidden');
+                document.getElementById('view-waiter').classList.remove('hidden');
+                document.getElementById('waiter-section-new').classList.add('hidden');
+                document.getElementById('waiter-section-status').classList.add('hidden');
+                document.getElementById('mobile-cart-bar').classList.add('hidden');
+                histSec.classList.remove('hidden');
+                renderHistoryView();
+            }
+        };
+
+        function renderWaiterOrders() {
+            const activeOrders = state.orders.filter(o => o.status !== 'pagado');
+            const readyCount = activeOrders.filter(o => o.status === 'listo').length;
+
+            const activeBadge = document.getElementById('waiter-active-badge');
+            const readyBadge = document.getElementById('waiter-ready-badge');
+
+            if (readyCount > 0) {
+                readyBadge.textContent = `${readyCount} listo`;
+                readyBadge.classList.remove('hidden');
+                activeBadge.classList.add('hidden');
+            } else if (activeOrders.length > 0) {
+                activeBadge.textContent = activeOrders.length;
+                activeBadge.classList.remove('hidden');
+                readyBadge.classList.add('hidden');
+            } else {
+                activeBadge.classList.add('hidden');
+                readyBadge.classList.add('hidden');
+            }
+
+            const container = document.getElementById('waiter-orders-list');
+            if (!container) return;
+
+            if (activeOrders.length === 0) {
+                container.innerHTML = `
+                    <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-slate-200 text-slate-400">
+                        <p class="font-bold text-base">No hay pedidos activos ni pendientes de cobro</p>
+                        <p class="text-xs mt-1">Toma un pedido en la primera pestaña para enviarlo a cocina.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            // Ordenar: primero los listos para servir, luego preparando, luego en cola
+            const sorted = [...activeOrders].sort((a, b) => {
+                const rank = { listo: 0, preparando: 1, pendiente: 2 };
+                return (rank[a.status] ?? 3) - (rank[b.status] ?? 3);
+            });
+
+            container.innerHTML = sorted.map(order => {
+                const statusMap = {
+                    pendiente: { label: '⏳ En cola en cocina', bg: 'bg-amber-50/60 border-amber-200', badge: 'bg-amber-100 text-amber-800' },
+                    preparando: { label: '🔥 Preparando en cocina', bg: 'bg-sky-50 border-sky-300', badge: 'bg-sky-600 text-white' },
+                    listo: { label: '✅ ¡LISTO PARA SERVIR!', bg: 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-400/40', badge: 'bg-emerald-600 text-white' }
+                };
+                const st = statusMap[order.status] || statusMap.pendiente;
+                const timeStr = new Date(order.createdAt).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+
+                return `
+                    <div class="${st.bg} border rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3">
+                        <div>
+                            <div class="flex items-start justify-between gap-2 mb-2">
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-black text-lg text-slate-900">${order.table}</span>
+                                        <span class="text-xs font-bold text-slate-500">#${order.orderNumber} • ${timeStr}</span>
+                                    </div>
+                                    ${order.customerName ? `<p class="text-xs font-bold text-slate-600">👤 ${order.customerName}</p>` : ''}
+                                </div>
+                                <span class="${st.badge} text-[11px] font-extrabold px-2.5 py-1 rounded-lg shrink-0">${st.label}</span>
+                            </div>
+
+                            <ul class="space-y-1.5 border-t border-slate-200/80 pt-2">
+                                ${(order.items || []).map(it => `
+                                    <li class="text-sm flex justify-between items-start gap-2">
+                                        <div>
+                                            <span class="font-bold text-slate-800">${it.qty}x ${it.name}</span>
+                                            ${it.round && it.round > 1 ? `<span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded ml-1">R${it.round}</span>` : ''}
+                                            ${it.note ? `<span class="block text-xs text-amber-800 font-semibold ml-3">↳ ${it.note}</span>` : ''}
+                                        </div>
+                                        <span class="text-xs font-bold text-slate-500 shrink-0">S/ ${(Number(it.price) * it.qty).toFixed(2)}</span>
+                                    </li>
+                                `).join('')}
+                            </ul>
+                            ${order.generalNote ? `<p class="mt-2 text-xs bg-white/80 p-2 rounded-lg font-semibold text-slate-700 border border-slate-200">📌 ${order.generalNote}</p>` : ''}
+                        </div>
+
+                        <div class="pt-2 border-t border-slate-200/70 space-y-2">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-slate-500 uppercase">Total Cuenta:</span>
+                                <span class="text-lg font-black text-slate-900">S/ ${Number(order.total || 0).toFixed(2)}</span>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <button type="button" onclick="openReceiptModal('${order.id}')"
+                                    class="col-span-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold py-3 px-2 rounded-xl text-xs flex items-center justify-center gap-1 transition active:scale-95 cursor-pointer">
+                                    <i data-lucide="printer" class="w-4 h-4"></i>
+                                    <span>Pre-cta</span>
+                                </button>
+                                <button type="button" onclick="openPaymentModal('${order.id}')"
+                                    class="col-span-2 bg-slate-900 hover:bg-emerald-600 text-white font-extrabold py-3 px-3 rounded-xl text-xs sm:text-sm shadow-md flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer">
+                                    <i data-lucide="wallet" class="w-4 h-4 text-amber-400"></i>
+                                    <span>Cobrar (S/ ${Number(order.total || 0).toFixed(2)})</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        // =================================================================
+        // MODAL DE COBRO / PAGO RÁPIDO (ÚNICO, MIXTO Y DIVISIÓN DE CUENTA)
+        // =================================================================
+        window.openPaymentModal = (orderId) => {
+            const order = state.orders.find(o => o.id === orderId);
+            if (!order) return;
+
+            state.payingOrderId = orderId;
+            document.getElementById('pay-modal-subtitle').textContent = `Ticket #${order.orderNumber} • ${order.table}${order.customerName ? ` (${order.customerName})` : ''}`;
+            document.getElementById('pay-modal-total').textContent = `S/ ${Number(order.total || 0).toFixed(2)}`;
+
+            document.getElementById('pay-modal-items').innerHTML = (order.items || []).map(it => `
+                <div class="flex justify-between">
+                    <span>${it.qty}x ${it.name} ${it.round && it.round > 1 ? `(R${it.round})` : ''}</span>
+                    <span class="font-bold">S/ ${(Number(it.price) * it.qty).toFixed(2)}</span>
+                </div>
+            `).join('');
+
+            // Limpiar campos
+            document.getElementById('pay-digital-ref').value = '';
+            document.getElementById('pay-cash-received').value = '';
+            document.getElementById('pay-cash-change').textContent = 'S/ 0.00';
+
+            document.getElementById('split-yape').value = '';
+            document.getElementById('split-plin').value = '';
+            document.getElementById('split-cash').value = '';
+            document.getElementById('split-other').value = '';
+            document.getElementById('split-ref-note').value = '';
+            document.getElementById('split-per-person-hint').classList.add('hidden');
+
+            setPaymentMode('single');
+            selectPaymentMethod('Yape');
+            document.getElementById('payment-modal').classList.remove('hidden');
+            lucide.createIcons();
+        };
+
+        window.closePaymentModal = () => {
+            document.getElementById('payment-modal').classList.add('hidden');
+            state.payingOrderId = null;
+        };
+
+        window.setPaymentMode = (mode) => {
+            state.paymentMode = mode;
+            const btnSingle = document.getElementById('pay-mode-single');
+            const btnSplit = document.getElementById('pay-mode-split');
+            const singleBox = document.getElementById('pay-single-container');
+            const splitBox = document.getElementById('pay-split-container');
+
+            if (mode === 'single') {
+                btnSingle.className = 'py-2 px-3 rounded-lg text-xs font-extrabold bg-white text-slate-900 shadow-sm transition';
+                btnSplit.className = 'py-2 px-3 rounded-lg text-xs font-extrabold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-1';
+                singleBox.classList.remove('hidden');
+                splitBox.classList.add('hidden');
+                selectPaymentMethod(state.selectedPaymentMethod);
+            } else {
+                btnSplit.className = 'py-2 px-3 rounded-lg text-xs font-extrabold bg-white text-slate-900 shadow-sm transition flex items-center justify-center gap-1';
+                btnSingle.className = 'py-2 px-3 rounded-lg text-xs font-extrabold text-slate-600 hover:text-slate-900 transition';
+                singleBox.classList.add('hidden');
+                splitBox.classList.remove('hidden');
+                recalcSplitTotals();
+            }
+        };
+
+        window.splitEqually = (people) => {
+            const order = state.orders.find(o => o.id === state.payingOrderId);
+            if (!order) return;
+            const total = Number(order.total || 0);
+            const perPerson = total / people;
+            const hint = document.getElementById('split-per-person-hint');
+            hint.textContent = `👥 Cada persona paga aprox.: S/ ${perPerson.toFixed(2)} (${people} personas)`;
+            hint.classList.remove('hidden');
+            playSound('tap');
+        };
+
+        window.recalcSplitTotals = () => {
+            const order = state.orders.find(o => o.id === state.payingOrderId);
+            if (!order) return;
+            const total = Number(order.total || 0);
+            const yape = parseFloat(document.getElementById('split-yape').value) || 0;
+            const plin = parseFloat(document.getElementById('split-plin').value) || 0;
+            const cash = parseFloat(document.getElementById('split-cash').value) || 0;
+            const other = parseFloat(document.getElementById('split-other').value) || 0;
+
+            // Mostrar QR y número Yape/Plin en pago mixto si se asignó monto en Yape o Plin
+            const splitDigitalBox = document.getElementById('split-digital-qr-box');
+            const splitQrImg = document.getElementById('split-qr-img');
+            if (splitDigitalBox) {
+                if (yape > 0 || plin > 0) {
+                    splitDigitalBox.classList.remove('hidden');
+                    document.getElementById('split-wallet-phone').textContent = state.roomSettings.walletPhone || '999 888 777';
+                    document.getElementById('split-wallet-holder').textContent = `Titular: ${state.roomSettings.walletHolder || 'Restaurante'}`;
+                    if (state.roomSettings.qrDataUrl) {
+                        splitQrImg.src = state.roomSettings.qrDataUrl;
+                        splitQrImg.classList.remove('hidden');
+                    } else {
+                        splitQrImg.classList.add('hidden');
+                    }
+                } else {
+                    splitDigitalBox.classList.add('hidden');
+                }
+            }
+
+            const sum = Number((yape + plin + cash + other).toFixed(2));
+            const diff = Number((total - sum).toFixed(2));
+            const textEl = document.getElementById('split-balance-text');
+            const confirmBtn = document.getElementById('btn-confirm-payment');
+
+            if (Math.abs(diff) <= 0.01 && sum > 0) {
+                textEl.textContent = `✅ Cuadrado: S/ ${sum.toFixed(2)}`;
+                textEl.className = 'text-sm font-black text-emerald-600';
+                confirmBtn.disabled = false;
+            } else if (diff > 0) {
+                textEl.textContent = `Falta asignar: S/ ${diff.toFixed(2)}`;
+                textEl.className = 'text-sm font-black text-rose-600';
+                confirmBtn.disabled = true;
+            } else {
+                textEl.textContent = `Excede por: S/ ${Math.abs(diff).toFixed(2)}`;
+                textEl.className = 'text-sm font-black text-amber-600';
+                confirmBtn.disabled = true;
+            }
+        };
+
+        window.selectPaymentMethod = (method) => {
+            state.selectedPaymentMethod = method;
+            playSound('tap');
+
+            // Estilos de botones de selección
+            const styles = {
+                'Yape': 'border-purple-600 bg-purple-600 text-white shadow-md',
+                'Plin': 'border-cyan-600 bg-cyan-600 text-white shadow-md',
+                'Efectivo': 'border-emerald-600 bg-emerald-600 text-white shadow-md',
+                'Transferencia / Otra Billetera': 'border-amber-500 bg-amber-500 text-slate-950 shadow-md'
+            };
+
+            document.querySelectorAll('.pay-method-btn').forEach(btn => {
+                btn.className = 'pay-method-btn p-3 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition active:scale-95';
+            });
+            const activeBtn = document.getElementById(`pay-btn-${method}`);
+            if (activeBtn) {
+                activeBtn.className = `pay-method-btn p-3 rounded-2xl border-2 ${styles[method]} font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition active:scale-95`;
+            }
+
+            const panelDigital = document.getElementById('pay-panel-digital');
+            const panelCash = document.getElementById('pay-panel-cash');
+            const confirmBtn = document.getElementById('btn-confirm-payment');
+
+            if (method === 'Efectivo') {
+                panelDigital.classList.add('hidden');
+                panelCash.classList.remove('hidden');
+                calculateCashChange();
+            } else {
+                panelCash.classList.add('hidden');
+                panelDigital.classList.remove('hidden');
+                confirmBtn.disabled = false;
+
+                // Actualizar tarjeta de datos Yape / Plin / Otro y mostrar QR si existe
+                const card = document.getElementById('digital-wallet-info-card');
+                const badge = document.getElementById('digital-wallet-badge');
+                const numEl = document.getElementById('digital-wallet-number');
+                const holderEl = document.getElementById('digital-wallet-holder');
+                const qrBox = document.getElementById('pay-qr-display-box');
+                const qrImg = document.getElementById('pay-qr-display-img');
+                const qrHint = document.getElementById('pay-qr-missing-hint');
+
+                numEl.textContent = state.roomSettings.walletPhone || '999 888 777';
+                holderEl.textContent = `Titular: ${state.roomSettings.walletHolder || 'Restaurante'}`;
+
+                const hasQr = Boolean(state.roomSettings.qrDataUrl) && (method === 'Yape' || method === 'Plin');
+                if (hasQr) {
+                    qrImg.src = state.roomSettings.qrDataUrl;
+                    qrBox.classList.remove('hidden');
+                    qrHint.classList.add('hidden');
+                } else {
+                    qrBox.classList.add('hidden');
+                    qrImg.src = '';
+                    if (method === 'Yape' || method === 'Plin') {
+                        qrHint.classList.remove('hidden');
+                    } else {
+                        qrHint.classList.add('hidden');
+                    }
+                }
+
+                if (method === 'Yape') {
+                    card.className = 'bg-purple-50 border border-purple-200 rounded-2xl p-3.5 text-center space-y-2';
+                    badge.className = 'inline-block text-[10px] font-black uppercase tracking-widest bg-purple-600 text-white px-2.5 py-0.5 rounded-full';
+                    badge.textContent = 'PAGO CON YAPE';
+                } else if (method === 'Plin') {
+                    card.className = 'bg-cyan-50 border border-cyan-200 rounded-2xl p-3.5 text-center space-y-2';
+                    badge.className = 'inline-block text-[10px] font-black uppercase tracking-widest bg-cyan-600 text-white px-2.5 py-0.5 rounded-full';
+                    badge.textContent = 'PAGO CON PLIN';
+                } else {
+                    card.className = 'bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-center space-y-2';
+                    badge.className = 'inline-block text-[10px] font-black uppercase tracking-widest bg-amber-500 text-slate-950 px-2.5 py-0.5 rounded-full';
+                    badge.textContent = 'TRANSFERENCIA / TARJETA / OTRA BILLETERA';
+                }
+            }
+        };
+
+        window.setExactCash = () => {
+            const order = state.orders.find(o => o.id === state.payingOrderId);
+            if (!order) return;
+            document.getElementById('pay-cash-received').value = Number(order.total || 0).toFixed(2);
+            calculateCashChange();
+        };
+
+        window.setCashAmount = (amount) => {
+            document.getElementById('pay-cash-received').value = Number(amount).toFixed(2);
+            calculateCashChange();
+        };
+
+        window.calculateCashChange = () => {
+            const order = state.orders.find(o => o.id === state.payingOrderId);
+            if (!order) return;
+            const total = Number(order.total || 0);
+            const rawVal = document.getElementById('pay-cash-received').value;
+            const received = rawVal === '' ? total : parseFloat(rawVal);
+            const changeEl = document.getElementById('pay-cash-change');
+            const confirmBtn = document.getElementById('btn-confirm-payment');
+
+            if (isNaN(received) || received < total) {
+                const missing = Math.max(0, total - (isNaN(received) ? 0 : received));
+                changeEl.textContent = `Falta S/ ${missing.toFixed(2)}`;
+                changeEl.className = 'text-lg font-black text-rose-600';
+                confirmBtn.disabled = true;
+            } else {
+                const change = received - total;
+                changeEl.textContent = `S/ ${change.toFixed(2)}`;
+                changeEl.className = 'text-xl font-black text-emerald-600';
+                confirmBtn.disabled = false;
+            }
+        };
+
+        window.confirmOrderPayment = async () => {
+            if (!currentUser || !state.payingOrderId) return;
+            const order = state.orders.find(o => o.id === state.payingOrderId);
+            if (!order) return;
+
+            const total = Number(order.total || 0);
+            let finalMethod = state.selectedPaymentMethod;
+            let paymentBreakdown = null;
+            let amountPaid = total;
+            let changeGiven = 0;
+            let paymentRef = '';
+
+            if (state.paymentMode === 'split') {
+                const yape = Number((parseFloat(document.getElementById('split-yape').value) || 0).toFixed(2));
+                const plin = Number((parseFloat(document.getElementById('split-plin').value) || 0).toFixed(2));
+                const cash = Number((parseFloat(document.getElementById('split-cash').value) || 0).toFixed(2));
+                const other = Number((parseFloat(document.getElementById('split-other').value) || 0).toFixed(2));
+                const sum = Number((yape + plin + cash + other).toFixed(2));
+
+                if (Math.abs(total - sum) > 0.01) {
+                    showToast('La suma del pago mixto debe igualar el total de la cuenta', 'error');
+                    return;
+                }
+
+                finalMethod = 'Pago Mixto';
+                paymentBreakdown = { Yape: yape, Plin: plin, Efectivo: cash, Otros: other };
+                paymentRef = document.getElementById('split-ref-note').value.trim();
+            } else if (state.selectedPaymentMethod === 'Efectivo') {
+                const rawVal = document.getElementById('pay-cash-received').value;
+                amountPaid = rawVal === '' ? total : parseFloat(rawVal);
+                if (isNaN(amountPaid) || amountPaid < total) {
+                    showToast('El monto recibido en efectivo es menor al total', 'error');
+                    return;
+                }
+                changeGiven = Number((amountPaid - total).toFixed(2));
+                paymentBreakdown = { Yape: 0, Plin: 0, Efectivo: total, Otros: 0 };
+            } else {
+                paymentRef = document.getElementById('pay-digital-ref').value.trim();
+                paymentBreakdown = {
+                    Yape: state.selectedPaymentMethod === 'Yape' ? total : 0,
+                    Plin: state.selectedPaymentMethod === 'Plin' ? total : 0,
+                    Efectivo: 0,
+                    Otros: state.selectedPaymentMethod === 'Transferencia / Otra Billetera' ? total : 0
+                };
+            }
+
+            const btn = document.getElementById('btn-confirm-payment');
+            btn.disabled = true;
+            btn.innerHTML = '<span>Registrando cobro...</span>';
+
+            try {
+                const paidOrderId = order.id;
+                const orderRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_orders`, order.id);
+                await updateDoc(orderRef, {
+                    status: 'pagado',
+                    paymentMethod: finalMethod,
+                    paymentBreakdown,
+                    amountPaid,
+                    changeGiven,
+                    paymentRef,
+                    paidAt: Date.now(),
+                    dateKey: order.dateKey || getTodayDateKey(),
+                    updatedAt: Date.now()
+                });
+
+                playSound('ready');
+                showToast(`💰 Cuenta #${order.orderNumber} cobrada (${finalMethod})`, 'success');
+                closePaymentModal();
+                // Abrir comprobante automáticamente para imprimir 80mm o enviar por WhatsApp
+                setTimeout(() => openReceiptModal(paidOrderId), 200);
+            } catch (err) {
+                console.error('Error registrando pago:', err);
+                showToast('Error al registrar el pago', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i data-lucide="check-circle-2" class="w-5 h-5"></i><span>Registrar Pago y Cerrar Cuenta</span>';
+                lucide.createIcons();
+            }
+        };
+
+        // =================================================================
+        // GESTIÓN DE GASTOS / CAJA CHICA DEL DÍA
+        // =================================================================
+        window.openExpenseModal = () => {
+            document.getElementById('expense-desc').value = '';
+            document.getElementById('expense-amount').value = '';
+            document.getElementById('expense-source').value = 'Efectivo Caja';
+            document.getElementById('expense-modal').classList.remove('hidden');
+            document.getElementById('expense-desc').focus();
+        };
+
+        window.closeExpenseModal = () => {
+            document.getElementById('expense-modal').classList.add('hidden');
+        };
+
+        window.saveDailyExpense = async () => {
+            if (!currentUser) return;
+            const desc = document.getElementById('expense-desc').value.trim();
+            const amount = parseFloat(document.getElementById('expense-amount').value);
+            const source = document.getElementById('expense-source').value;
+
+            if (!desc) {
+                showToast('Ingresa el concepto del gasto', 'error');
+                return;
+            }
+            if (isNaN(amount) || amount <= 0) {
+                showToast('Ingresa un monto válido mayor a 0', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('btn-save-expense');
+            btn.disabled = true;
+
+            try {
+                const selectedDate = document.getElementById('history-date-filter')?.value || getTodayDateKey();
+                const expensesCol = collection(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_expenses`);
+                await addDoc(expensesCol, {
+                    description: desc,
+                    amount: Number(amount.toFixed(2)),
+                    source,
+                    staffName: state.staffName,
+                    dateKey: selectedDate,
+                    createdAt: Date.now()
+                });
+
+                playSound('tap');
+                showToast(`📉 Gasto registrado: ${desc} (S/ ${amount.toFixed(2)})`, 'warning');
+                closeExpenseModal();
+            } catch (err) {
+                console.error('Error guardando gasto:', err);
+                showToast('Error al registrar el gasto', 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        };
+
+        window.deleteExpense = async (expenseId) => {
+            try {
+                const expRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_expenses`, expenseId);
+                await deleteDoc(expRef);
+                showToast('Gasto eliminado', 'info');
+            } catch (err) {
+                showToast('Error al eliminar gasto', 'error');
+            }
+        };
+
+        // =================================================================
+        // HISTORIAL DEL DÍA, MÉTRICAS NETAS DE CAJA Y EXPORTACIÓN CSV
+        // =================================================================
+        window.renderHistoryView = () => {
+            const container = document.getElementById('history-orders-list');
+            const expensesContainer = document.getElementById('history-expenses-list');
+            if (!container) return;
+
+            const dateInput = document.getElementById('history-date-filter');
+            const selectedDate = dateInput?.value || getTodayDateKey();
+            const searchQuery = (document.getElementById('history-search-input')?.value || '').toLowerCase().trim();
+
+            // Filtrar pedidos pagados en la fecha seleccionada
+            const paidOrdersOnDate = state.orders.filter(o => {
+                if (o.status !== 'pagado') return false;
+                const orderDate = o.dateKey || new Date(o.paidAt || o.createdAt).toISOString().slice(0, 10);
+                return orderDate === selectedDate;
+            });
+
+            // Filtrar gastos en la fecha seleccionada
+            const expensesOnDate = state.expenses.filter(e => {
+                const expDate = e.dateKey || new Date(e.createdAt).toISOString().slice(0, 10);
+                return expDate === selectedDate;
+            });
+
+            // Calcular métricas financieras del día (soportando pagos únicos y pagos mixtos)
+            let totalSales = 0;
+            let yapeSales = 0;
+            let plinSales = 0;
+            let cashSales = 0;
+            let otherSales = 0;
+
+            paidOrdersOnDate.forEach(o => {
+                const amt = Number(o.total || 0);
+                totalSales += amt;
+                if (o.paymentBreakdown) {
+                    yapeSales += Number(o.paymentBreakdown.Yape || 0);
+                    plinSales += Number(o.paymentBreakdown.Plin || 0);
+                    cashSales += Number(o.paymentBreakdown.Efectivo || 0);
+                    otherSales += Number(o.paymentBreakdown.Otros || 0);
+                } else {
+                    if (o.paymentMethod === 'Yape') yapeSales += amt;
+                    else if (o.paymentMethod === 'Plin') plinSales += amt;
+                    else if (o.paymentMethod === 'Efectivo') cashSales += amt;
+                    else otherSales += amt;
+                }
+            });
+
+            let totalExpenses = 0;
+            let cashExpenses = 0;
+            expensesOnDate.forEach(e => {
+                const expAmt = Number(e.amount || 0);
+                totalExpenses += expAmt;
+                if (e.source === 'Efectivo Caja') cashExpenses += expAmt;
+            });
+
+            const netProfit = totalSales - totalExpenses;
+            const netCashInDrawer = cashSales - cashExpenses;
+            const totalDigital = yapeSales + plinSales + otherSales;
+
+            document.getElementById('stat-net-profit').textContent = `S/ ${netProfit.toFixed(2)}`;
+            document.getElementById('stat-total-sales').textContent = `S/ ${totalSales.toFixed(2)}`;
+            document.getElementById('stat-total-expenses').textContent = `S/ ${totalExpenses.toFixed(2)}`;
+            document.getElementById('stat-total-count').textContent = `${paidOrdersOnDate.length} ped.`;
+
+            document.getElementById('stat-cash-net').textContent = `S/ ${netCashInDrawer.toFixed(2)}`;
+            document.getElementById('stat-cash-sales').textContent = `Ventas: S/ ${cashSales.toFixed(2)} (-S/ ${cashExpenses.toFixed(2)})`;
+
+            document.getElementById('stat-digital-sales').textContent = `S/ ${totalDigital.toFixed(2)}`;
+            document.getElementById('stat-yape-sales').textContent = `S/ ${yapeSales.toFixed(2)}`;
+            document.getElementById('stat-plin-sales').textContent = `S/ ${plinSales.toFixed(2)}`;
+            document.getElementById('stat-other-sales').textContent = `POS/Otros: S/ ${otherSales.toFixed(2)}`;
+
+            // Renderizar lista de gastos
+            document.getElementById('expenses-count-badge').textContent = `${expensesOnDate.length} gastos • S/ ${totalExpenses.toFixed(2)}`;
+            if (expensesContainer) {
+                if (expensesOnDate.length === 0) {
+                    expensesContainer.innerHTML = `<p class="col-span-full text-xs text-slate-400 py-2">No se han registrado gastos de caja chica en esta fecha.</p>`;
+                } else {
+                    expensesContainer.innerHTML = expensesOnDate.map(exp => {
+                        const timeStr = new Date(exp.createdAt).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+                        return `
+                            <div class="bg-rose-50/70 border border-rose-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p class="font-bold text-xs text-slate-900 truncate">${exp.description}</p>
+                                    <span class="text-[10px] text-slate-500">${exp.source} • ${timeStr} (${exp.staffName || 'Caja'})</span>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span class="font-black text-xs text-rose-700">-S/ ${Number(exp.amount).toFixed(2)}</span>
+                                    <button type="button" onclick="deleteExpense('${exp.id}')" class="text-slate-400 hover:text-rose-600 p-1" title="Eliminar gasto">
+                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+
+            // Aplicar buscador sobre la lista de ventas
+            const filtered = paidOrdersOnDate.filter(o => {
+                if (!searchQuery) return true;
+                const itemsText = (o.items || []).map(i => i.name).join(' ').toLowerCase();
+                return (
+                    String(o.orderNumber).includes(searchQuery) ||
+                    (o.table || '').toLowerCase().includes(searchQuery) ||
+                    (o.customerName || '').toLowerCase().includes(searchQuery) ||
+                    (o.paymentMethod || '').toLowerCase().includes(searchQuery) ||
+                    (o.paymentRef || '').toLowerCase().includes(searchQuery) ||
+                    itemsText.includes(searchQuery)
+                );
+            }).sort((a, b) => (b.paidAt || b.createdAt) - (a.paidAt || a.createdAt));
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="py-10 text-center text-slate-400">
+                        <p class="font-bold text-sm">No hay pedidos cobrados para la fecha ${selectedDate}</p>
+                        <p class="text-xs mt-1">Cuando cobres un pedido aparecerá aquí automáticamente.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            const methodBadges = {
+                'Yape': 'bg-purple-100 text-purple-800 border-purple-200',
+                'Plin': 'bg-cyan-100 text-cyan-800 border-cyan-200',
+                'Efectivo': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                'Pago Mixto': 'bg-indigo-100 text-indigo-800 border-indigo-200',
+                'Transferencia / Otra Billetera': 'bg-amber-100 text-amber-900 border-amber-200'
+            };
+
+            container.innerHTML = filtered.map(order => {
+                const badgeClass = methodBadges[order.paymentMethod] || methodBadges['Efectivo'];
+                const orderTime = new Date(order.createdAt).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+                const paidTime = order.paidAt ? new Date(order.paidAt).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : orderTime;
+                const summaryDishes = (order.items || []).map(i => `${i.qty}x ${i.name}`).join(', ');
+
+                let mixText = '';
+                if (order.paymentMethod === 'Pago Mixto' && order.paymentBreakdown) {
+                    const parts = [];
+                    if (order.paymentBreakdown.Yape > 0) parts.push(`Yape S/${order.paymentBreakdown.Yape.toFixed(2)}`);
+                    if (order.paymentBreakdown.Plin > 0) parts.push(`Plin S/${order.paymentBreakdown.Plin.toFixed(2)}`);
+                    if (order.paymentBreakdown.Efectivo > 0) parts.push(`Efec S/${order.paymentBreakdown.Efectivo.toFixed(2)}`);
+                    if (order.paymentBreakdown.Otros > 0) parts.push(`POS S/${order.paymentBreakdown.Otros.toFixed(2)}`);
+                    mixText = parts.join(' + ');
+                }
+
+                return `
+                    <div class="bg-slate-50 hover:bg-white border border-slate-200 rounded-2xl p-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="space-y-1 min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-black text-slate-900 text-sm">#${order.orderNumber} • ${order.table}</span>
+                                <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-lg border ${badgeClass}">
+                                    ${order.paymentMethod || 'Efectivo'}
+                                </span>
+                                <span class="text-[11px] text-slate-500 font-medium">Pedido ${orderTime} • Cobrado ${paidTime}</span>
+                            </div>
+                            <p class="text-xs text-slate-600 truncate">${summaryDishes}</p>
+                            <div class="flex flex-wrap gap-3 text-[11px] text-slate-500">
+                                ${order.customerName ? `<span>👤 ${order.customerName}</span>` : ''}
+                                ${mixText ? `<span class="text-indigo-700 font-bold">${mixText}</span>` : ''}
+                                ${order.paymentRef ? `<span class="text-purple-700 font-semibold">Ref: ${order.paymentRef}</span>` : ''}
+                                ${order.paymentMethod === 'Efectivo' && order.changeGiven > 0 ? `<span class="text-emerald-700 font-semibold">Pagó S/ ${Number(order.amountPaid).toFixed(2)} • Vuelto S/ ${Number(order.changeGiven).toFixed(2)}</span>` : ''}
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-200">
+                            <span class="font-black text-base text-slate-900">S/ ${Number(order.total || 0).toFixed(2)}</span>
+                            <button type="button" onclick="openReceiptModal('${order.id}')"
+                                class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-xs flex items-center gap-1 transition">
+                                <i data-lucide="receipt" class="w-3.5 h-3.5"></i>
+                                <span>Ticket</span>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        };
+
+        window.openReceiptModal = (orderId) => {
+            const order = state.orders.find(o => o.id === orderId);
+            if (!order) return;
+
+            state.viewingReceiptOrderId = orderId;
+            const isPaid = order.status === 'pagado';
+            const paidTime = new Date(order.paidAt || order.createdAt).toLocaleString('es-PE');
+            document.getElementById('receipt-meta').textContent = `${isPaid ? 'Ticket' : 'Pre-Cuenta'} #${order.orderNumber} • ${order.table} • ${paidTime}`;
+
+            let breakdownHtml = '';
+            if (order.paymentMethod === 'Pago Mixto' && order.paymentBreakdown) {
+                breakdownHtml = `
+                    <div class="bg-indigo-50 p-2 rounded-lg text-[11px] text-indigo-900 space-y-0.5">
+                        <p class="font-extrabold">Desglose Pago Mixto:</p>
+                        ${order.paymentBreakdown.Yape > 0 ? `<div class="flex justify-between"><span>• Yape:</span><span>S/ ${order.paymentBreakdown.Yape.toFixed(2)}</span></div>` : ''}
+                        ${order.paymentBreakdown.Plin > 0 ? `<div class="flex justify-between"><span>• Plin:</span><span>S/ ${order.paymentBreakdown.Plin.toFixed(2)}</span></div>` : ''}
+                        ${order.paymentBreakdown.Efectivo > 0 ? `<div class="flex justify-between"><span>• Efectivo:</span><span>S/ ${order.paymentBreakdown.Efectivo.toFixed(2)}</span></div>` : ''}
+                        ${order.paymentBreakdown.Otros > 0 ? `<div class="flex justify-between"><span>• POS/Otro:</span><span>S/ ${order.paymentBreakdown.Otros.toFixed(2)}</span></div>` : ''}
+                    </div>
+                `;
+            }
+
+            document.getElementById('receipt-body').innerHTML = `
+                <div class="space-y-1.5 border-b border-dashed border-slate-300 pb-3">
+                    ${(order.items || []).map(it => `
+                        <div class="flex justify-between text-xs">
+                            <span>${it.qty}x ${it.name}</span>
+                            <span class="font-bold">S/ ${(Number(it.price) * it.qty).toFixed(2)}</span>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="space-y-1 text-xs pt-1">
+                    <div class="flex justify-between text-base font-black text-slate-900">
+                        <span>${isPaid ? 'TOTAL PAGADO' : 'TOTAL PRE-CUENTA'}</span>
+                        <span>S/ ${Number(order.total || 0).toFixed(2)}</span>
+                    </div>
+                    ${isPaid ? `
+                        <div class="flex justify-between text-slate-600">
+                            <span>Método de pago:</span>
+                            <span class="font-bold">${order.paymentMethod}</span>
+                        </div>
+                        ${breakdownHtml}
+                        ${order.paymentMethod === 'Efectivo' ? `
+                            <div class="flex justify-between text-slate-600">
+                                <span>Efectivo recibido:</span>
+                                <span>S/ ${Number(order.amountPaid || order.total).toFixed(2)}</span>
+                            </div>
+                            <div class="flex justify-between text-emerald-700 font-bold">
+                                <span>Vuelto entregado:</span>
+                                <span>S/ ${Number(order.changeGiven || 0).toFixed(2)}</span>
+                            </div>
+                        ` : ''}
+                        ${order.paymentRef ? `
+                            <div class="flex justify-between text-purple-700">
+                                <span>Referencia / Nota:</span>
+                                <span class="font-bold">${order.paymentRef}</span>
+                            </div>
+                        ` : ''}
+                    ` : `
+                        <div class="bg-amber-50 text-amber-900 p-2 rounded-lg text-[11px] font-semibold">
+                            Yape / Plin: <strong>${state.roomSettings.walletPhone || '999 888 777'}</strong> (${state.roomSettings.walletHolder || 'Restaurante'})
+                        </div>
+                    `}
+                    <div class="flex justify-between text-slate-500 pt-1">
+                        <span>Atendido por:</span>
+                        <span>${order.waiterName || 'Salón'}</span>
+                    </div>
+                </div>
+            `;
+            document.getElementById('receipt-modal').classList.remove('hidden');
+            lucide.createIcons();
+        };
+
+        window.closeReceiptModal = () => {
+            document.getElementById('receipt-modal').classList.add('hidden');
+            state.viewingReceiptOrderId = null;
+        };
+
+        // =================================================================
+        // IMPRESIÓN TÉRMICA 80MM Y ENVÍO DE RESUMEN POR WHATSAPP
+        // =================================================================
+        window.printCurrentReceipt = () => {
+            const order = state.orders.find(o => o.id === state.viewingReceiptOrderId);
+            if (!order) return;
+
+            const isPaid = order.status === 'pagado';
+            const dateStr = new Date(order.paidAt || order.createdAt).toLocaleString('es-PE');
+            const holderName = state.roomSettings.walletHolder || 'COMANDAPRO RESTAURANTE';
+            const printEl = document.getElementById('printable-thermal-ticket');
+
+            printEl.innerHTML = `
+                <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px;">
+                    <div style="font-weight:bold; font-size:14px;">${holderName.toUpperCase()}</div>
+                    <div>Sala: ${state.roomCode}</div>
+                    <div>${isPaid ? 'COMPROBANTE DE CONSUMO' : 'PRE-CUENTA DE MESA'}</div>
+                    <div>Ticket #${order.orderNumber} - ${order.table}</div>
+                    <div>${dateStr}</div>
+                    ${order.customerName ? `<div>Cliente: ${order.customerName}</div>` : ''}
+                </div>
+                <div style="border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px;">
+                    ${(order.items || []).map(it => `
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
+                            <span>${it.qty}x ${it.name}</span>
+                            <span>S/ ${(Number(it.price) * it.qty).toFixed(2)}</span>
+                        </div>
+                    `).join('')}
+                </div>
+                <div style="font-weight:bold; font-size:14px; display:flex; justify-content:space-between; margin-bottom:4px;">
+                    <span>TOTAL:</span>
+                    <span>S/ ${Number(order.total || 0).toFixed(2)}</span>
+                </div>
+                ${isPaid ? `
+                    <div>Pago: ${order.paymentMethod}</div>
+                    ${order.paymentMethod === 'Efectivo' ? `
+                        <div>Recibido: S/ ${Number(order.amountPaid || order.total).toFixed(2)}</div>
+                        <div>Vuelto: S/ ${Number(order.changeGiven || 0).toFixed(2)}</div>
+                    ` : ''}
+                    ${order.paymentRef ? `<div>Ref: ${order.paymentRef}</div>` : ''}
+                ` : `
+                    <div>Yape/Plin: ${state.roomSettings.walletPhone || ''}</div>
+                `}
+                <div style="text-align:center; border-top:1px dashed #000; margin-top:8px; padding-top:6px;">
+                    ¡Gracias por su preferencia!
+                </div>
+            `;
+
+            window.print();
+        };
+
+        window.shareReceiptWhatsApp = () => {
+            const order = state.orders.find(o => o.id === state.viewingReceiptOrderId);
+            if (!order) return;
+
+            const isPaid = order.status === 'pagado';
+            const restaurantName = state.roomSettings.walletHolder || 'Restaurante ComandaPro';
+            const itemsLines = (order.items || [])
+                .map(it => `• ${it.qty}x ${it.name} — S/ ${(Number(it.price) * it.qty).toFixed(2)}`)
+                .join('\n');
+
+            let paymentLine = '';
+            if (isPaid) {
+                paymentLine = `✅ *Estado:* PAGADO (${order.paymentMethod})`;
+                if (order.paymentMethod === 'Pago Mixto' && order.paymentBreakdown) {
+                    const b = order.paymentBreakdown;
+                    const parts = [];
+                    if (b.Yape > 0) parts.push(`Yape S/ ${b.Yape.toFixed(2)}`);
+                    if (b.Plin > 0) parts.push(`Plin S/ ${b.Plin.toFixed(2)}`);
+                    if (b.Efectivo > 0) parts.push(`Efectivo S/ ${b.Efectivo.toFixed(2)}`);
+                    if (b.Otros > 0) parts.push(`POS S/ ${b.Otros.toFixed(2)}`);
+                    paymentLine += `\n📊 *Detalle:* ${parts.join(' | ')}`;
+                }
+            } else {
+                paymentLine = `⏳ *Estado:* Cuenta por pagar\n📲 *Yape / Plin:* ${state.roomSettings.walletPhone || ''} (${restaurantName})`;
+            }
+
+            const msg = [
+                `🍽️ *${restaurantName}*`,
+                `🧾 *${isPaid ? 'Comprobante' : 'Pre-Cuenta'} #${order.orderNumber}* (${order.table})`,
+                order.customerName ? `👤 *Cliente:* ${order.customerName}` : '',
+                `--------------------------`,
+                itemsLines,
+                `--------------------------`,
+                `💰 *TOTAL: S/ ${Number(order.total || 0).toFixed(2)}*`,
+                paymentLine,
+                `\n¡Gracias por su visita!`
+            ].filter(Boolean).join('\n');
+
+            const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+            window.open(waUrl, '_blank', 'noopener,noreferrer');
+        };
+
+        window.exportDailyCSV = () => {
+            const selectedDate = document.getElementById('history-date-filter')?.value || getTodayDateKey();
+            const paidOrdersOnDate = state.orders.filter(o => {
+                if (o.status !== 'pagado') return false;
+                const orderDate = o.dateKey || new Date(o.paidAt || o.createdAt).toISOString().slice(0, 10);
+                return orderDate === selectedDate;
+            });
+            const expensesOnDate = state.expenses.filter(e => {
+                const expDate = e.dateKey || new Date(e.createdAt).toISOString().slice(0, 10);
+                return expDate === selectedDate;
+            });
+
+            if (paidOrdersOnDate.length === 0 && expensesOnDate.length === 0) {
+                showToast('No hay ventas ni gastos registrados en esta fecha para exportar', 'warning');
+                return;
+            }
+
+            const headers = ['Tipo', 'Ticket/ID', 'Fecha', 'Hora', 'Mesa/Origen', 'Cliente/Concepto', 'Metodo Pago', 'Referencia', 'Platos', 'Monto (S/)', 'Vuelto (S/)'];
+            const saleRows = paidOrdersOnDate.map(o => {
+                const timeStr = new Date(o.paidAt || o.createdAt).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+                const dishes = (o.items || []).map(i => `${i.qty}x ${i.name}`).join(' | ');
+                return [
+                    'INGRESO',
+                    `#${o.orderNumber}`,
+                    selectedDate,
+                    timeStr,
+                    `"${o.table || ''}"`,
+                    `"${o.customerName || ''}"`,
+                    `"${o.paymentMethod || ''}"`,
+                    `"${o.paymentRef || ''}"`,
+                    `"${dishes}"`,
+                    Number(o.total || 0).toFixed(2),
+                    Number(o.changeGiven || 0).toFixed(2)
+                ].join(',');
+            });
+
+            const expenseRows = expensesOnDate.map(e => {
+                const timeStr = new Date(e.createdAt).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+                return [
+                    'GASTO',
+                    'EGRESO',
+                    selectedDate,
+                    timeStr,
+                    `"${e.source || 'Efectivo Caja'}"`,
+                    `"${e.description || ''}"`,
+                    `"${e.source || ''}"`,
+                    `"${e.staffName || ''}"`,
+                    '""',
+                    `-${Number(e.amount || 0).toFixed(2)}`,
+                    '0.00'
+                ].join(',');
+            });
+
+            const csvContent = '\uFEFF' + [headers.join(','), ...saleRows, ...expenseRows].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `Cierre_Caja_${state.roomCode}_${selectedDate}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            showToast('📊 Reporte CSV de ventas y gastos descargado', 'success');
+        };
+
+        // =================================================================
+        // LÓGICA VISTA COCINA (PANTALLA KDS EN TIEMPO REAL)
+        // =================================================================
+        window.setKitchenFilter = (filter) => {
+            state.kitchenFilter = filter;
+            document.querySelectorAll('.kds-filter-btn').forEach(btn => {
+                btn.classList.remove('ring-2', 'ring-white');
+            });
+            document.getElementById(`kds-filter-${filter}`)?.classList.add('ring-2', 'ring-white');
+            renderKitchenBoard();
+        };
+
+        function renderKitchenBoard() {
+            // Cocina muestra únicamente pedidos pendientes o en preparación
+            const kitchenOrders = state.orders.filter(o => o.status === 'pendiente' || o.status === 'preparando');
+            const pendingCount = kitchenOrders.filter(o => o.status === 'pendiente').length;
+            const preparingCount = kitchenOrders.filter(o => o.status === 'preparando').length;
+
+            document.getElementById('count-kds-all').textContent = kitchenOrders.length;
+            document.getElementById('count-kds-pendiente').textContent = pendingCount;
+            document.getElementById('count-kds-preparando').textContent = preparingCount;
+
+            const filtered = kitchenOrders.filter(o => state.kitchenFilter === 'all' || o.status === state.kitchenFilter);
+            const grid = document.getElementById('kitchen-tickets-grid');
+            if (!grid) return;
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full bg-slate-900/70 border border-slate-800 rounded-3xl p-12 text-center text-slate-500">
+                        <i data-lucide="chef-hat" class="w-14 h-14 mx-auto mb-3 opacity-30"></i>
+                        <p class="text-lg font-bold text-slate-300">Cocina al día — Sin pedidos pendientes</p>
+                        <p class="text-xs mt-1">Los nuevos pedidos de los meseros aparecerán aquí automáticamente con alerta sonora.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            grid.innerHTML = filtered.map(order => {
+                const queueTs = order.kitchenQueueAt || order.createdAt;
+                const elapsedMin = Math.floor((Date.now() - queueTs) / 60000);
+                const isUrgent = elapsedMin >= 12;
+                const timeStr = new Date(queueTs).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+
+                const themes = {
+                    pendiente: {
+                        border: 'border-rose-500',
+                        header: 'bg-rose-600 text-white',
+                        statusText: order.roundCount > 1 ? `RONDA ${order.roundCount} (NUEVO)` : 'NUEVO PEDIDO',
+                        btnHtml: `<button onclick="updateOrderStatus('${order.id}', 'preparando')" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3.5 rounded-xl text-sm sm:text-base shadow-lg transition active:scale-95 cursor-pointer flex items-center justify-center gap-2"><i data-lucide="flame" class="w-5 h-5"></i><span>Empezar</span></button>`
+                    },
+                    preparando: {
+                        border: 'border-amber-400',
+                        header: 'bg-amber-500 text-slate-950',
+                        statusText: order.roundCount > 1 ? `PREPARANDO RONDA ${order.roundCount}` : 'PREPARANDO',
+                        btnHtml: `<button onclick="updateOrderStatus('${order.id}', 'listo')" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black py-3.5 rounded-xl text-sm sm:text-base shadow-lg transition active:scale-95 cursor-pointer flex items-center justify-center gap-2"><i data-lucide="check-circle-2" class="w-5 h-5"></i><span>¡Marcar Listo!</span></button>`
+                    }
+                };
+
+                const th = themes[order.status] || themes.pendiente;
+
+                return `
+                    <div class="bg-slate-900 border-2 ${th.border} ${isUrgent ? 'urgent-ticket' : ''} rounded-2xl overflow-hidden shadow-xl flex flex-col justify-between animate-slide-up">
+                        <div>
+                            <div class="${th.header} px-4 py-2.5 flex items-center justify-between">
+                                <div>
+                                    <span class="text-[10px] font-black uppercase tracking-widest opacity-90 block">${th.statusText}</span>
+                                    <h3 class="text-xl font-black leading-none mt-0.5">${order.table}</h3>
+                                </div>
+                                <div class="text-right">
+                                    <span class="font-black text-base block">#${order.orderNumber}</span>
+                                    <span data-order-timestamp="${queueTs}" class="font-mono font-bold text-xs px-1.5 py-0.5 rounded bg-black/25">00:00</span>
+                                </div>
+                            </div>
+
+                            <div class="px-4 py-1.5 bg-slate-800/80 text-[11px] text-slate-300 flex justify-between border-b border-slate-800">
+                                <span>Mesero: <strong>${order.waiterName || 'Salón'}</strong></span>
+                                <span>Hora: <strong>${timeStr}</strong></span>
+                            </div>
+
+                            <ul class="p-4 space-y-3 divide-y divide-slate-800">
+                                ${(order.items || []).map(it => `
+                                    <li class="pt-2.5 first:pt-0">
+                                        <div class="flex items-start gap-2.5">
+                                            <span class="bg-slate-800 border border-slate-700 text-amber-400 font-black text-base px-2.5 py-0.5 rounded-lg shrink-0">
+                                                ${it.qty}x
+                                            </span>
+                                            <div class="min-w-0 flex-1">
+                                                <p class="font-extrabold text-base sm:text-lg text-white leading-snug">
+                                                    ${it.name}
+                                                    ${it.round && it.round > 1 ? `<span class="text-xs font-black bg-amber-500 text-slate-950 px-1.5 py-0.5 rounded ml-1.5 align-middle">RONDA ${it.round}</span>` : ''}
+                                                </p>
+                                                ${it.note ? `
+                                                    <div class="mt-1 bg-amber-500/20 border border-amber-500/50 text-amber-300 text-xs sm:text-sm font-bold px-2.5 py-1 rounded-lg">
+                                                        ⚠️ ${it.note}
+                                                    </div>
+                                                ` : ''}
+                                            </div>
+                                        </div>
+                                    </li>
+                                `).join('')}
+                            </ul>
+
+                            ${order.generalNote ? `
+                                <div class="mx-4 mb-3 bg-rose-500/20 border border-rose-500/50 text-rose-200 p-2.5 rounded-xl text-xs sm:text-sm font-bold">
+                                    📌 NOTA GENERAL: ${order.generalNote}
+                                </div>
+                            ` : ''}
+                        </div>
+
+                        <div class="p-3 bg-slate-950/60 border-t border-slate-800">
+                            ${th.btnHtml}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        window.updateOrderStatus = async (orderId, newStatus) => {
+            if (!currentUser) return;
+            try {
+                playSound('tap');
+                const orderRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_orders`, orderId);
+                await updateDoc(orderRef, {
+                    status: newStatus,
+                    updatedAt: Date.now()
+                });
+            } catch (err) {
+                console.error('Error actualizando estado:', err);
+                showToast('Error al actualizar el pedido', 'error');
+            }
+        };
+
+        // =================================================================
+        // GESTIÓN DE MENÚ, YAPE/PLIN Y SEGURIDAD (MODAL PROTEGIDO POR PIN)
+        // =================================================================
+        window.openAdminModal = () => {
+            document.getElementById('admin-auth-step').classList.remove('hidden');
+            document.getElementById('admin-content-step').classList.add('hidden');
+            document.getElementById('admin-verify-pin').value = '';
+            document.getElementById('admin-modal').classList.remove('hidden');
+            document.getElementById('admin-verify-pin').focus();
+        };
+
+        window.closeAdminModal = () => {
+            document.getElementById('admin-modal').classList.add('hidden');
+        };
+
+        window.verifyAdminAccess = () => {
+            const pin = document.getElementById('admin-verify-pin').value.trim();
+            if (pin === state.roomSettings.kitchenPin) {
+                document.getElementById('admin-auth-step').classList.add('hidden');
+                document.getElementById('admin-content-step').classList.remove('hidden');
+                document.getElementById('admin-room-label').textContent = state.roomCode;
+                document.getElementById('cfg-waiter-pin').value = state.roomSettings.waiterPin;
+                document.getElementById('cfg-kitchen-pin').value = state.roomSettings.kitchenPin;
+                document.getElementById('cfg-wallet-phone').value = state.roomSettings.walletPhone || '';
+                document.getElementById('cfg-wallet-holder').value = state.roomSettings.walletHolder || '';
+                state.pendingQrDataUrl = state.roomSettings.qrDataUrl || '';
+                updateAdminQrPreview(state.pendingQrDataUrl);
+                renderAdminMenuList();
+            } else {
+                showToast('PIN de Cocina/Admin incorrecto', 'error');
+            }
+        };
+
+        function updateAdminQrPreview(dataUrl) {
+            const img = document.getElementById('cfg-qr-preview-img');
+            const icon = document.getElementById('cfg-qr-placeholder-icon');
+            const removeBtn = document.getElementById('btn-remove-qr');
+            if (!img || !icon || !removeBtn) return;
+
+            if (dataUrl) {
+                img.src = dataUrl;
+                img.classList.remove('hidden');
+                icon.classList.add('hidden');
+                removeBtn.classList.remove('hidden');
+            } else {
+                img.src = '';
+                img.classList.add('hidden');
+                icon.classList.remove('hidden');
+                removeBtn.classList.add('hidden');
+            }
+        }
+
+        window.handleQrFileUpload = (event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    // Redimensionar en canvas a máximo 320px para optimizar almacenamiento en Firestore
+                    const maxDim = 320;
+                    let width = img.width;
+                    let height = img.height;
+                    if (width > maxDim || height > maxDim) {
+                        if (width > height) {
+                            height = Math.round((height * maxDim) / width);
+                            width = maxDim;
+                        } else {
+                            width = Math.round((width * maxDim) / height);
+                            height = maxDim;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, width, height);
+                    ctx.drawImage(img, 0, 0, width, height);
+
+                    const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+                    state.pendingQrDataUrl = compressedDataUrl;
+                    updateAdminQrPreview(compressedDataUrl);
+                    showToast('QR cargado. Pulsa "Guardar Datos y QR" para aplicarlo.', 'info');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        };
+
+        window.removeWalletQr = () => {
+            state.pendingQrDataUrl = '';
+            const input = document.getElementById('cfg-wallet-qr-input');
+            if (input) input.value = '';
+            updateAdminQrPreview('');
+            showToast('QR quitado. Pulsa "Guardar Datos y QR" para confirmar.', 'info');
+        };
+
+        window.saveWalletSettings = async () => {
+            const phone = document.getElementById('cfg-wallet-phone').value.trim();
+            const holder = document.getElementById('cfg-wallet-holder').value.trim();
+            try {
+                const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_config`, 'settings');
+                await updateDoc(settingsRef, {
+                    walletPhone: phone || '999 888 777',
+                    walletHolder: holder || 'Restaurante',
+                    qrDataUrl: state.pendingQrDataUrl || ''
+                });
+                showToast('Datos y QR de Yape / Plin actualizados', 'success');
+            } catch (err) {
+                showToast('Error al guardar datos de billetera', 'error');
+            }
+        };
+
+        function renderAdminMenuList() {
+            const container = document.getElementById('admin-menu-list');
+            if (!container) return;
+            container.innerHTML = state.menuItems.map(item => `
+                <div class="flex items-center justify-between bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-sm">
+                    <div class="min-w-0 pr-2">
+                        <p class="font-bold text-slate-800 truncate ${item.active === false ? 'line-through opacity-50' : ''}">${item.name}</p>
+                        <span class="text-xs text-slate-500">${item.category} • S/ ${Number(item.price).toFixed(2)}</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="toggleMenuItemActive('${item.id}', ${item.active !== false})"
+                            class="px-2.5 py-1 rounded-lg text-xs font-bold ${item.active !== false ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">
+                            ${item.active !== false ? 'Activo' : 'Agotado'}
+                        </button>
+                        <button onclick="deleteMenuItem('${item.id}')" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50" title="Eliminar">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        window.addNewMenuItem = async () => {
+            const name = document.getElementById('new-dish-name').value.trim();
+            const price = parseFloat(document.getElementById('new-dish-price').value);
+            const category = document.getElementById('new-dish-cat').value;
+
+            if (!name || isNaN(price) || price < 0) {
+                showToast('Completa un nombre y precio válidos', 'error');
+                return;
+            }
+
+            try {
+                const menuCol = collection(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_menu`);
+                await addDoc(menuCol, { name, price, category, active: true });
+                document.getElementById('new-dish-name').value = '';
+                document.getElementById('new-dish-price').value = '';
+                showToast(`Plato "${name}" agregado al menú`, 'success');
+            } catch (err) {
+                showToast('Error al agregar plato', 'error');
+            }
+        };
+
+        window.toggleMenuItemActive = async (id, currentActive) => {
+            try {
+                const itemRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_menu`, id);
+                await updateDoc(itemRef, { active: !currentActive });
+            } catch (err) {
+                showToast('Error al actualizar disponibilidad', 'error');
+            }
+        };
+
+        window.deleteMenuItem = async (id) => {
+            try {
+                const itemRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_menu`, id);
+                await deleteDoc(itemRef);
+                showToast('Plato eliminado', 'info');
+            } catch (err) {
+                showToast('Error al eliminar plato', 'error');
+            }
+        };
+
+        window.saveSecurityPins = async () => {
+            const wPin = document.getElementById('cfg-waiter-pin').value.trim();
+            const kPin = document.getElementById('cfg-kitchen-pin').value.trim();
+            if (!/^\d{4}$/.test(wPin) || !/^\d{4}$/.test(kPin)) {
+                showToast('Ambos PINes deben ser de 4 números', 'error');
+                return;
+            }
+            try {
+                const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_config`, 'settings');
+                await updateDoc(settingsRef, { waiterPin: wPin, kitchenPin: kPin });
+                showToast('PINes de seguridad actualizados', 'success');
+            } catch (err) {
+                showToast('Error guardando PINes', 'error');
+            }
+        };
+
+        // Iniciar aplicación al cargar
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initFirebase();
+        });
+    </script>
+</body>
+</html>
