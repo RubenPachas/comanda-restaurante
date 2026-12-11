@@ -964,7 +964,14 @@
         //     appId: "1:123456789:web:abcdef"
         // };
         // =================================================================
-        const CUSTOM_FIREBASE_CONFIG = null;
+        const CUSTOM_FIREBASE_CONFIG = {
+          apiKey: "TU_API_KEY_AQUI",
+          authDomain: "tu-proyecto.firebaseapp.com",
+          projectId: "tu-proyecto",
+          storageBucket: "tu-proyecto.firebasestorage.app",
+          messagingSenderId: "123456789",
+          appId: "1:123456789:web:abcdef"
+        };    
 
         // Configuración Firebase provista por el entorno (fallback automático)
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'comandapro-kds-restaurant';
