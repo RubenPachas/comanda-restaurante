@@ -196,9 +196,9 @@
                     <i id="icon-sound" data-lucide="volume-2" class="w-5 h-5"></i>
                 </button>
 
-                <!-- Botón Configuración / Menú / Historial (Protegido por PIN Cocina/Admin) -->
-                <button onclick="openAdminModal()" title="Menú, Historial y Seguridad"
-                    class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition active:scale-95 flex items-center gap-1.5">
+                <!-- Botón Configuración / Menú / Historial (SOLO VISIBLE Y ACCESIBLE EN ROL COCINA/ADMIN) -->
+                <button id="btn-admin-settings" onclick="openAdminModal()" title="Menú, Historial y Seguridad"
+                    class="hidden p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition active:scale-95 flex items-center gap-1.5">
                     <i data-lucide="settings" class="w-5 h-5"></i>
                     <span class="hidden sm:inline text-xs font-semibold">Menú / Caja</span>
                 </button>
@@ -235,39 +235,79 @@
 
             <!-- SECCIÓN 1 MESERO: TOMAR NUEVO PEDIDO -->
             <div id="waiter-section-new" class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <!-- Columna Izquierda: Selector de Mesa + Menú -->
+                <!-- Columna Izquierda: Modalidad (En Mesa / Para Llevar) + Menú -->
                 <div class="lg:col-span-7 xl:col-span-8 flex flex-col gap-4">
-                    <!-- Mapa Visual de Mesas y Cuentas Abiertas -->
-                    <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 space-y-2.5">
+                    <!-- Selector de Modalidad: En Mesa vs Para Llevar -->
+                    <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                                <i data-lucide="layout-grid" class="w-4 h-4 text-amber-500"></i>
-                                1. Mapa de Mesas y Cuentas Abiertas
+                                <i data-lucide="utensils" class="w-4 h-4 text-amber-500"></i>
+                                1. Modalidad de Consumo
                             </span>
-                            <div class="flex items-center gap-2 text-[10px] font-bold">
+                            <!-- Interruptor En Mesa / Para Llevar -->
+                            <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl gap-1 w-full sm:w-auto">
+                                <button type="button" id="mode-btn-mesa" onclick="setOrderType('mesa')"
+                                    class="py-1.5 px-3.5 rounded-lg text-xs font-extrabold bg-slate-900 text-white shadow-xs transition flex items-center justify-center gap-1.5">
+                                    <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-amber-400"></i>
+                                    <span>En Mesa</span>
+                                </button>
+                                <button type="button" id="mode-btn-llevar" onclick="setOrderType('llevar')"
+                                    class="py-1.5 px-3.5 rounded-lg text-xs font-extrabold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-1.5">
+                                    <i data-lucide="shopping-bag" class="w-3.5 h-3.5 text-orange-500"></i>
+                                    <span>Para Llevar</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- SUB-VISTA A: MAPA DE MESAS -->
+                        <div id="table-mode-container" class="space-y-2.5">
+                            <div class="flex items-center justify-end gap-2 text-[10px] font-bold">
                                 <span class="flex items-center gap-1 text-slate-500"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Libre</span>
                                 <span class="flex items-center gap-1 text-amber-700"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Ocupada</span>
                                 <span class="flex items-center gap-1 text-emerald-700"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Listo</span>
                             </div>
-                        </div>
-                        <div id="table-selector-grid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
-                            <!-- Generado dinámicamente por JS -->
-                        </div>
-                        <!-- Banner informativo si la mesa tiene cuenta abierta -->
-                        <div id="open-tab-banner" class="hidden bg-amber-50 border border-amber-300 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                            <div class="min-w-0">
-                                <span class="text-[11px] font-black uppercase text-amber-800 block">Cuenta Abierta Activa</span>
-                                <p id="open-tab-summary" class="text-xs text-slate-700 font-semibold truncate">Acumulado: S/ 0.00 • Los platos nuevos se sumarán como Ronda 2.</p>
+                            <div id="table-selector-grid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                                <!-- Generado dinámicamente por JS -->
                             </div>
-                            <button type="button" onclick="openSelectedTableAccount()"
-                                class="shrink-0 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs px-3 py-2 rounded-lg transition">
-                                Ver / Cobrar
-                            </button>
+                            <!-- Banner informativo si la mesa tiene cuenta abierta -->
+                            <div id="open-tab-banner" class="hidden bg-amber-50 border border-amber-300 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="text-[11px] font-black uppercase text-amber-800 block">Cuenta Abierta Activa</span>
+                                    <p id="open-tab-summary" class="text-xs text-slate-700 font-semibold truncate">Acumulado: S/ 0.00 • Los platos nuevos se sumarán como Ronda 2.</p>
+                                </div>
+                                <button type="button" onclick="openSelectedTableAccount()"
+                                    class="shrink-0 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs px-3 py-2 rounded-lg transition">
+                                    Ver / Cobrar
+                                </button>
+                            </div>
                         </div>
-                        <div class="pt-0.5">
+
+                        <!-- SUB-VISTA B: PARA LLEVAR (TAKEAWAY) -->
+                        <div id="takeaway-mode-container" class="hidden bg-orange-50/80 border border-orange-200 rounded-2xl p-3 space-y-2.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="bg-orange-500 text-white p-1.5 rounded-lg">
+                                        <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+                                    </span>
+                                    <div>
+                                        <h3 class="text-xs font-black uppercase text-orange-950">Pedido Para Llevar (Empaque / Bolsa)</h3>
+                                        <p class="text-[11px] text-orange-800">Cada orden crea un ticket independiente para llevar.</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-extrabold text-orange-900 mb-1">Nombre o Alias del Cliente (opcional)</label>
+                                <input type="text" id="takeaway-customer-input" oninput="updateTakeawayLabel()" maxlength="30"
+                                    class="w-full bg-white border border-orange-300 focus:border-orange-500 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none transition"
+                                    placeholder="Ej: Carlos, Sra. Rosa, Moto 1... (si queda vacío usa #Ticket)">
+                            </div>
+                        </div>
+
+                        <!-- Nombre del cliente en mesa (opcional) -->
+                        <div id="mesa-customer-box" class="pt-0.5">
                             <input type="text" id="order-customer-name" maxlength="30"
                                 class="w-full bg-slate-50 border border-slate-200 focus:border-amber-500 focus:bg-white rounded-xl px-3 py-2 text-xs sm:text-sm font-medium outline-none transition"
-                                placeholder="Nombre del cliente (opcional - útil para Para Llevar o Delivery)...">
+                                placeholder="Nombre del cliente en mesa (opcional)...">
                         </div>
                     </div>
 
@@ -986,10 +1026,11 @@
             role: 'waiter', // 'waiter' | 'kitchen'
             staffName: 'Mesero 1',
             soundEnabled: true,
+            orderType: 'mesa', // 'mesa' | 'llevar'
             selectedTable: 'Mesa 1',
             selectedCategory: 'Todos',
             kitchenFilter: 'all',
-            cart: [], // { id, name, price, qty, note }
+            cart: [], // { id, name, price, qty, note, takeaway }
             editingNoteIndex: null,
             payingOrderId: null,
             viewingReceiptOrderId: null,
@@ -1045,7 +1086,7 @@
         const TABLES = [
             'Mesa 1', 'Mesa 2', 'Mesa 3', 'Mesa 4', 'Mesa 5', 'Mesa 6',
             'Mesa 7', 'Mesa 8', 'Mesa 9', 'Mesa 10', 'Mesa 11', 'Mesa 12',
-            'Barra 1', 'Barra 2', 'Para Llevar / Delivery'
+            'Barra 1', 'Barra 2'
         ];
 
         // =================================================================
@@ -1247,15 +1288,21 @@
             const viewWaiter = document.getElementById('view-waiter');
             const viewKitchen = document.getElementById('view-kitchen');
             const roleLabel = document.getElementById('header-role-label');
+            const adminBtn = document.getElementById('btn-admin-settings');
 
             if (state.role === 'waiter') {
+                // Bloqueo estricto: ocultar botón de configuración/gestión al mesero
+                adminBtn?.classList.add('hidden');
                 viewWaiter?.classList.remove('hidden');
                 viewKitchen?.classList.add('hidden');
                 if (roleLabel) roleLabel.textContent = `Salón • ${state.staffName}`;
                 const waiterNameEl = document.getElementById('cart-waiter-name');
                 if (waiterNameEl) waiterNameEl.textContent = state.staffName;
+                setOrderType('mesa');
                 switchWaiterTab('new');
             } else {
+                // Mostrar botón de configuración/gestión únicamente en Cocina/Admin
+                adminBtn?.classList.remove('hidden');
                 viewKitchen?.classList.remove('hidden');
                 viewWaiter?.classList.add('hidden');
                 if (roleLabel) roleLabel.textContent = 'Pantalla Cocina (KDS)';
@@ -1357,11 +1404,58 @@
         }
 
         // =================================================================
-        // MAPA DE MESAS, CUENTAS ABIERTAS Y MENÚ DEL MESERO
+        // MODALIDAD EN MESA VS PARA LLEVAR, MAPA DE MESAS Y MENÚ DEL MESERO
         // =================================================================
+        window.setOrderType = (type) => {
+            state.orderType = type;
+            const btnMesa = document.getElementById('mode-btn-mesa');
+            const btnLlevar = document.getElementById('mode-btn-llevar');
+            const tableBox = document.getElementById('table-mode-container');
+            const takeawayBox = document.getElementById('takeaway-mode-container');
+            const mesaCustBox = document.getElementById('mesa-customer-box');
+            const cartBadge = document.getElementById('cart-table-badge');
+            const mobTable = document.getElementById('mobile-cart-table');
+
+            if (type === 'llevar') {
+                btnLlevar.className = 'py-1.5 px-3.5 rounded-lg text-xs font-extrabold bg-orange-500 text-white shadow-xs transition flex items-center justify-center gap-1.5';
+                btnMesa.className = 'py-1.5 px-3.5 rounded-lg text-xs font-extrabold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-1.5';
+                tableBox?.classList.add('hidden');
+                mesaCustBox?.classList.add('hidden');
+                takeawayBox?.classList.remove('hidden');
+                if (cartBadge) {
+                    cartBadge.className = 'bg-orange-500 text-white text-xs font-extrabold px-2.5 py-1 rounded-lg';
+                }
+                updateTakeawayLabel();
+            } else {
+                btnMesa.className = 'py-1.5 px-3.5 rounded-lg text-xs font-extrabold bg-slate-900 text-white shadow-xs transition flex items-center justify-center gap-1.5';
+                btnLlevar.className = 'py-1.5 px-3.5 rounded-lg text-xs font-extrabold text-slate-600 hover:text-slate-900 transition flex items-center justify-center gap-1.5';
+                takeawayBox?.classList.add('hidden');
+                tableBox?.classList.remove('hidden');
+                mesaCustBox?.classList.remove('hidden');
+                if (cartBadge) {
+                    cartBadge.className = 'bg-amber-500 text-slate-950 text-xs font-extrabold px-2.5 py-1 rounded-lg';
+                    cartBadge.textContent = state.selectedTable;
+                }
+                if (mobTable) mobTable.textContent = state.selectedTable;
+            }
+            updateOpenTabBanner();
+            renderCart();
+            lucide.createIcons();
+        };
+
+        window.updateTakeawayLabel = () => {
+            if (state.orderType !== 'llevar') return;
+            const alias = (document.getElementById('takeaway-customer-input')?.value || '').trim();
+            const label = alias ? `🛍️ Llevar: ${alias}` : '🛍️ Para Llevar';
+            const cartBadge = document.getElementById('cart-table-badge');
+            const mobTable = document.getElementById('mobile-cart-table');
+            if (cartBadge) cartBadge.textContent = label;
+            if (mobTable) mobTable.textContent = label;
+        };
+
         function getOpenTabForTable(tableName) {
-            if (tableName === 'Para Llevar / Delivery') return null;
-            return state.orders.find(o => o.table === tableName && o.status !== 'pagado') || null;
+            if (state.orderType === 'llevar' || !tableName || tableName.startsWith('Para Llevar')) return null;
+            return state.orders.find(o => o.table === tableName && o.orderType !== 'llevar' && o.status !== 'pagado') || null;
         }
 
         function renderTableSelector() {
@@ -1406,6 +1500,10 @@
 
         window.selectTable = (table) => {
             state.selectedTable = table;
+            if (state.orderType !== 'mesa') {
+                setOrderType('mesa');
+                return;
+            }
             document.getElementById('cart-table-badge').textContent = table;
             document.getElementById('mobile-cart-table').textContent = table;
             playSound('tap');
@@ -1418,6 +1516,12 @@
             const summary = document.getElementById('open-tab-summary');
             const btnText = document.getElementById('btn-send-order-text');
             if (!banner) return;
+
+            if (state.orderType === 'llevar') {
+                banner.classList.add('hidden');
+                if (btnText) btnText.textContent = 'Enviar Para Llevar';
+                return;
+            }
 
             const openOrder = getOpenTabForTable(state.selectedTable);
             if (openOrder) {
@@ -1503,7 +1607,7 @@
             const dish = state.menuItems.find(m => m.id === itemId);
             if (!dish || dish.active === false) return;
 
-            const existingIdx = state.cart.findIndex(c => c.id === dish.id && !c.note);
+            const existingIdx = state.cart.findIndex(c => c.id === dish.id && !c.note && !c.takeaway);
             if (existingIdx >= 0) {
                 state.cart[existingIdx].qty += 1;
             } else {
@@ -1512,9 +1616,17 @@
                     name: dish.name,
                     price: Number(dish.price),
                     qty: 1,
-                    note: ''
+                    note: '',
+                    takeaway: false
                 });
             }
+            playSound('tap');
+            renderCart();
+        };
+
+        window.toggleItemTakeaway = (idx) => {
+            if (!state.cart[idx]) return;
+            state.cart[idx].takeaway = !state.cart[idx].takeaway;
             playSound('tap');
             renderCart();
         };
@@ -1593,12 +1705,22 @@
             listEl.innerHTML = state.cart.map((item, idx) => `
                 <div class="pt-2.5 first:pt-0 flex items-start justify-between gap-2">
                     <div class="min-w-0 flex-1">
-                        <p class="font-extrabold text-sm text-slate-900 truncate">${item.name}</p>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <p class="font-extrabold text-sm text-slate-900 truncate">${item.name}</p>
+                            ${(state.orderType === 'llevar' || item.takeaway) ? `<span class="text-[10px] font-black uppercase bg-orange-100 text-orange-800 border border-orange-300 px-1.5 py-0.2 rounded">🛍️ Llevar</span>` : ''}
+                        </div>
                         <p class="text-xs font-bold text-slate-500">S/ ${(item.price * item.qty).toFixed(2)}</p>
                         ${item.note ? `<p class="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded mt-1 inline-block">📝 ${item.note}</p>` : ''}
-                        <button type="button" onclick="openItemNoteModal(${idx})" class="block text-[11px] font-bold text-sky-600 hover:underline mt-1">
-                            ${item.note ? 'Editar nota' : '+ Agregar nota'}
-                        </button>
+                        <div class="flex items-center gap-3 mt-1">
+                            <button type="button" onclick="openItemNoteModal(${idx})" class="text-[11px] font-bold text-sky-600 hover:underline">
+                                ${item.note ? 'Editar nota' : '+ Agregar nota'}
+                            </button>
+                            ${state.orderType === 'mesa' ? `
+                                <button type="button" onclick="toggleItemTakeaway(${idx})" class="text-[11px] font-bold ${item.takeaway ? 'text-orange-600 underline' : 'text-slate-500 hover:text-orange-600'}">
+                                    ${item.takeaway ? '✓ Empacar p/ llevar' : '🛍️ P/ llevar'}
+                                </button>
+                            ` : ''}
+                        </div>
                     </div>
                     <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0">
                         <button type="button" onclick="updateCartQty(${idx}, -1)" class="w-7 h-7 rounded-lg bg-white font-black text-slate-700 shadow-xs">-</button>
@@ -1621,13 +1743,21 @@
 
             try {
                 const generalNote = document.getElementById('order-general-note').value.trim();
-                const customerName = document.getElementById('order-customer-name').value.trim();
-                const existingOpenOrder = getOpenTabForTable(state.selectedTable);
+                const isTakeawayOrder = state.orderType === 'llevar';
+                const customerName = isTakeawayOrder
+                    ? (document.getElementById('takeaway-customer-input')?.value || '').trim()
+                    : (document.getElementById('order-customer-name')?.value || '').trim();
+
+                const existingOpenOrder = !isTakeawayOrder ? getOpenTabForTable(state.selectedTable) : null;
 
                 if (existingOpenOrder) {
                     // Sumar ronda a la cuenta abierta existente en esa mesa
                     const nextRound = (existingOpenOrder.roundCount || 1) + 1;
-                    const newItemsWithRound = state.cart.map(it => ({ ...it, round: nextRound }));
+                    const newItemsWithRound = state.cart.map(it => ({
+                        ...it,
+                        round: nextRound,
+                        takeaway: Boolean(it.takeaway)
+                    }));
                     const mergedItems = [...(existingOpenOrder.items || []), ...newItemsWithRound];
                     const newTotal = mergedItems.reduce((acc, it) => acc + (Number(it.price) * it.qty), 0);
 
@@ -1645,19 +1775,28 @@
                     playSound('ready');
                     showToast(`🔥 Ronda ${nextRound} enviada a cocina para ${state.selectedTable}`, 'success');
                 } else {
-                    // Crear nuevo ticket de pedido
+                    // Crear nuevo ticket de pedido (En Mesa o Para Llevar)
                     const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_config`, 'settings');
                     const nextOrderNum = (state.roomSettings.orderCounter || 100) + 1;
                     await updateDoc(settingsRef, { orderCounter: nextOrderNum });
+
+                    const tableLabel = isTakeawayOrder
+                        ? (customerName ? `Para Llevar - ${customerName}` : `Para Llevar #${nextOrderNum}`)
+                        : state.selectedTable;
 
                     const total = state.cart.reduce((acc, it) => acc + (it.price * it.qty), 0);
                     const ordersCol = collection(db, 'artifacts', appId, 'public', 'data', `rooms_${state.roomCode}_orders`);
                     await addDoc(ordersCol, {
                         orderNumber: nextOrderNum,
-                        table: state.selectedTable,
+                        orderType: isTakeawayOrder ? 'llevar' : 'mesa',
+                        table: tableLabel,
                         customerName,
                         waiterName: state.staffName,
-                        items: state.cart.map(it => ({ ...it, round: 1 })),
+                        items: state.cart.map(it => ({
+                            ...it,
+                            round: 1,
+                            takeaway: isTakeawayOrder ? true : Boolean(it.takeaway)
+                        })),
                         total: Number(total.toFixed(2)),
                         generalNote,
                         roundCount: 1,
@@ -1669,12 +1808,15 @@
                     });
 
                     playSound('ready');
-                    showToast(`✅ Pedido #${nextOrderNum} (${state.selectedTable}) enviado a cocina`, 'success');
+                    showToast(`✅ Pedido #${nextOrderNum} (${tableLabel}) enviado a cocina`, 'success');
                 }
 
                 state.cart = [];
                 document.getElementById('order-general-note').value = '';
                 document.getElementById('order-customer-name').value = '';
+                const takeawayInput = document.getElementById('takeaway-customer-input');
+                if (takeawayInput) takeawayInput.value = '';
+                updateTakeawayLabel();
                 renderCart();
             } catch (err) {
                 console.error('Error enviando pedido:', err);
@@ -1732,6 +1874,10 @@
         };
 
         window.openHistoryFromAdmin = () => {
+            if (state.role !== 'kitchen') {
+                showToast('Acceso restringido solo a Cocina / Administración', 'error');
+                return;
+            }
             closeAdminModal();
             const histSec = document.getElementById('waiter-section-history');
             if (histSec) {
@@ -1798,11 +1944,14 @@
                         <div>
                             <div class="flex items-start justify-between gap-2 mb-2">
                                 <div>
-                                    <div class="flex items-center gap-2">
-                                        <span class="font-black text-lg text-slate-900">${order.table}</span>
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        ${order.orderType === 'llevar'
+                                            ? `<span class="bg-orange-500 text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-md">🛍️ PARA LLEVAR</span>`
+                                            : `<span class="bg-slate-800 text-amber-400 text-[10px] font-black uppercase px-2 py-0.5 rounded-md">🍽️ MESA</span>`}
+                                        <span class="font-black text-base sm:text-lg text-slate-900">${order.table}</span>
                                         <span class="text-xs font-bold text-slate-500">#${order.orderNumber} • ${timeStr}</span>
                                     </div>
-                                    ${order.customerName ? `<p class="text-xs font-bold text-slate-600">👤 ${order.customerName}</p>` : ''}
+                                    ${order.customerName && order.orderType !== 'llevar' ? `<p class="text-xs font-bold text-slate-600 mt-0.5">👤 ${order.customerName}</p>` : ''}
                                 </div>
                                 <span class="${st.badge} text-[11px] font-extrabold px-2.5 py-1 rounded-lg shrink-0">${st.label}</span>
                             </div>
@@ -1813,6 +1962,7 @@
                                         <div>
                                             <span class="font-bold text-slate-800">${it.qty}x ${it.name}</span>
                                             ${it.round && it.round > 1 ? `<span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded ml-1">R${it.round}</span>` : ''}
+                                            ${it.takeaway && order.orderType !== 'llevar' ? `<span class="text-[10px] font-extrabold bg-orange-100 text-orange-800 px-1.5 py-0.2 rounded ml-1">🛍️ Llevar</span>` : ''}
                                             ${it.note ? `<span class="block text-xs text-amber-800 font-semibold ml-3">↳ ${it.note}</span>` : ''}
                                         </div>
                                         <span class="text-xs font-bold text-slate-500 shrink-0">S/ ${(Number(it.price) * it.qty).toFixed(2)}</span>
@@ -2376,6 +2526,9 @@
                     <div class="bg-slate-50 hover:bg-white border border-slate-200 rounded-2xl p-3.5 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div class="space-y-1 min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
+                                ${order.orderType === 'llevar'
+                                    ? `<span class="text-[10px] font-black uppercase bg-orange-500 text-white px-2 py-0.5 rounded-md">🛍️ LLEVAR</span>`
+                                    : `<span class="text-[10px] font-black uppercase bg-slate-800 text-amber-400 px-2 py-0.5 rounded-md">🍽️ MESA</span>`}
                                 <span class="font-black text-slate-900 text-sm">#${order.orderNumber} • ${order.table}</span>
                                 <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-lg border ${badgeClass}">
                                     ${order.paymentMethod || 'Efectivo'}
@@ -2685,11 +2838,12 @@
                 const elapsedMin = Math.floor((Date.now() - queueTs) / 60000);
                 const isUrgent = elapsedMin >= 12;
                 const timeStr = new Date(queueTs).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+                const isTakeaway = order.orderType === 'llevar';
 
                 const themes = {
                     pendiente: {
-                        border: 'border-rose-500',
-                        header: 'bg-rose-600 text-white',
+                        border: isTakeaway ? 'border-orange-500' : 'border-rose-500',
+                        header: isTakeaway ? 'bg-orange-600 text-white' : 'bg-rose-600 text-white',
                         statusText: order.roundCount > 1 ? `RONDA ${order.roundCount} (NUEVO)` : 'NUEVO PEDIDO',
                         btnHtml: `<button onclick="updateOrderStatus('${order.id}', 'preparando')" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3.5 rounded-xl text-sm sm:text-base shadow-lg transition active:scale-95 cursor-pointer flex items-center justify-center gap-2"><i data-lucide="flame" class="w-5 h-5"></i><span>Empezar</span></button>`
                     },
@@ -2706,12 +2860,17 @@
                 return `
                     <div class="bg-slate-900 border-2 ${th.border} ${isUrgent ? 'urgent-ticket' : ''} rounded-2xl overflow-hidden shadow-xl flex flex-col justify-between animate-slide-up">
                         <div>
-                            <div class="${th.header} px-4 py-2.5 flex items-center justify-between">
-                                <div>
-                                    <span class="text-[10px] font-black uppercase tracking-widest opacity-90 block">${th.statusText}</span>
-                                    <h3 class="text-xl font-black leading-none mt-0.5">${order.table}</h3>
+                            <div class="${th.header} px-4 py-2.5 flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5 flex-wrap mb-1">
+                                        <span class="text-[10px] font-black uppercase tracking-widest opacity-90">${th.statusText}</span>
+                                        ${isTakeaway
+                                            ? `<span class="bg-slate-950 text-orange-300 border border-orange-300/40 text-[10px] font-black uppercase px-2 py-0.5 rounded-md">🛍️ PARA LLEVAR</span>`
+                                            : `<span class="bg-black/25 text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-md">🍽️ EN MESA</span>`}
+                                    </div>
+                                    <h3 class="text-lg sm:text-xl font-black leading-tight truncate">${order.table}</h3>
                                 </div>
-                                <div class="text-right">
+                                <div class="text-right shrink-0">
                                     <span class="font-black text-base block">#${order.orderNumber}</span>
                                     <span data-order-timestamp="${queueTs}" class="font-mono font-bold text-xs px-1.5 py-0.5 rounded bg-black/25">00:00</span>
                                 </div>
@@ -2733,6 +2892,7 @@
                                                 <p class="font-extrabold text-base sm:text-lg text-white leading-snug">
                                                     ${it.name}
                                                     ${it.round && it.round > 1 ? `<span class="text-xs font-black bg-amber-500 text-slate-950 px-1.5 py-0.5 rounded ml-1.5 align-middle">RONDA ${it.round}</span>` : ''}
+                                                    ${it.takeaway && !isTakeaway ? `<span class="text-xs font-black bg-orange-500 text-white px-2 py-0.5 rounded ml-1.5 align-middle">🛍️ PARA LLEVAR</span>` : ''}
                                                 </p>
                                                 ${it.note ? `
                                                     <div class="mt-1 bg-amber-500/20 border border-amber-500/50 text-amber-300 text-xs sm:text-sm font-bold px-2.5 py-1 rounded-lg">
@@ -2778,9 +2938,13 @@
         };
 
         // =================================================================
-        // GESTIÓN DE MENÚ, YAPE/PLIN Y SEGURIDAD (MODAL PROTEGIDO POR PIN)
+        // GESTIÓN DE MENÚ, YAPE/PLIN Y SEGURIDAD (SOLO COCINA / ADMIN)
         // =================================================================
         window.openAdminModal = () => {
+            if (state.role !== 'kitchen') {
+                showToast('Acceso denegado: Solo Cocina / Administración puede gestionar el menú y la caja.', 'error');
+                return;
+            }
             document.getElementById('admin-auth-step').classList.remove('hidden');
             document.getElementById('admin-content-step').classList.add('hidden');
             document.getElementById('admin-verify-pin').value = '';
